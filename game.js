@@ -147,6 +147,8 @@
 
   // Entities
   let items = [];
+  let sporeDrifts = [];
+  let sporeSpawnTimer = 4.5;
   let particles = [];
   let popups = [];
   const embers = Array.from({ length: 20 }, () => ({
@@ -178,6 +180,8 @@
     elapsed = 0;
     spawnTimer = 0.4;
     items = [];
+    sporeDrifts = [];
+    sporeSpawnTimer = 4.5;
     particles = [];
     popups = [];
     energyPulses = [];
@@ -391,7 +395,7 @@
       energyPulses.push({ fromIdx: tile.id, toIdx: netTiles[netPos + 1].id, dir: 1, network: tile.network, t: 0, amount: 35 });
     }
 
-    // Purify nearby hazards above the conservatory floor
+    // Purify nearby hazards & spore drifts above the conservatory floor
     for (let k = items.length - 1; k >= 0; k--) {
       const item = items[k];
       if ((item.type === 'frost' || item.type === 'blight') && item.y > H * 0.45) {
@@ -399,6 +403,15 @@
         addPopup(item.x, item.y - 10, '+80 ZAPPED', '#fde047');
         score += 80;
         items.splice(k, 1);
+      }
+    }
+    for (let s = sporeDrifts.length - 1; s >= 0; s--) {
+      const sp = sporeDrifts[s];
+      if (Math.hypot(sp.x - tile.x, sp.y - tile.y) < 260) {
+        spawnBurst(sp.x, sp.y, '#fde047', 12);
+        addPopup(sp.x, sp.y - 10, '+100 PURIFIED', '#fde047');
+        score += 100;
+        sporeDrifts.splice(s, 1);
       }
     }
     updateHUD();
@@ -742,6 +755,64 @@
           u.state = 'intact';
           u.timer = 2.0;
         }
+      }
+    }
+
+    // Spawn & update moving Spore Drift contamination
+    if (!isTutorial) {
+      sporeSpawnTimer -= dt;
+      if (sporeSpawnTimer <= 0) {
+        const fromLeft = Math.random() < 0.5;
+        const targetTile = floraTiles[Math.floor(Math.random() * floraTiles.length)];
+        const targetPlayer = Math.random() < 0.45;
+        sporeDrifts.push({
+          x: fromLeft ? -20 : W + 20,
+          y: 120 + Math.random() * (H - 220),
+          r: 14,
+          speed: (selectedLevel === 2 ? 95 : 70) + Math.random() * 25,
+          targetPlayer,
+          targetTile,
+          phase: Math.random() * Math.PI * 2
+        });
+        sporeSpawnTimer = selectedLevel === 2 ? 4.0 : 5.8;
+      }
+    }
+
+    for (let i = sporeDrifts.length - 1; i >= 0; i--) {
+      const sp = sporeDrifts[i];
+      sp.phase += dt * 4;
+      const tx = sp.targetPlayer ? player.x : sp.targetTile.x;
+      const ty = sp.targetPlayer ? player.y : sp.targetTile.y;
+      const dx = tx - sp.x;
+      const dy = ty - sp.y;
+      const dist = Math.hypot(dx, dy) || 1;
+
+      sp.x += ((dx / dist) * sp.speed + Math.cos(sp.phase) * 18) * dt;
+      sp.y += ((dy / dist) * sp.speed + Math.sin(sp.phase) * 18) * dt;
+
+      // Hit player
+      if (circleIntersectsRect(sp.x, sp.y, sp.r, player.x - player.bodyW / 2, player.y, player.bodyW, player.bodyH)) {
+        lives -= 1;
+        combo = 1;
+        spawnBurst(sp.x, sp.y, '#c084fc', 16);
+        addPopup(sp.x, sp.y - 16, 'SPORE CONTAMINATION!', '#e879f9');
+        playTone(140, 0.24, 'sawtooth', 0.1, 80);
+        sporeDrifts.splice(i, 1);
+        updateHUD();
+        if (lives <= 0) {
+          triggerGameOver();
+          return;
+        }
+        continue;
+      }
+
+      // Contaminate target thermopile tile
+      if (!sp.targetPlayer && Math.hypot(sp.x - sp.targetTile.x, sp.y - sp.targetTile.y) < 22) {
+        sp.targetTile.charge = Math.max(0, sp.targetTile.charge - 30);
+        spawnBurst(sp.targetTile.x, sp.targetTile.y, '#c084fc', 14);
+        addPopup(sp.targetTile.x, sp.targetTile.y - 24, 'CONTAMINATED! -30', '#e879f9');
+        playTone(160, 0.18, 'square', 0.08, 100);
+        sporeDrifts.splice(i, 1);
       }
     }
 
@@ -1315,12 +1386,45 @@
     ctx.restore();
   }
 
+  function drawSporeDrifts() {
+    for (const sp of sporeDrifts) {
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+      ctx.shadowColor = '#c084fc';
+      ctx.shadowBlur = 14;
+
+      // Outer contamination aura
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, sp.r + 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Core spore cloud
+      ctx.fillStyle = '#7e22ce';
+      ctx.beginPath();
+      ctx.arc(0, 0, sp.r * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Orbiting micro-spores
+      ctx.fillStyle = '#f0abfc';
+      for (let a = 0; a < 3; a++) {
+        const ang = sp.phase + (a * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * 9, Math.sin(ang) * 9, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   function render() {
     drawGreenhouseBackground();
 
     for (const item of items) {
       drawItem(item);
     }
+
+    drawSporeDrifts();
 
     drawPlayer();
 
