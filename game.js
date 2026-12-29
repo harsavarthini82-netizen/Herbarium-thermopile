@@ -348,21 +348,18 @@
 
     emberCount -= 1;
     tile.cooldown = 2.2;
-    tile.charge = Math.max(0, tile.charge - 25);
+    tile.charge = Math.min(100, tile.charge + 35);
     thermopile = Math.min(100, thermopile + 20);
     score += 120;
     addPopup(tile.x, tile.y - 34, '⚡ NETWORK ACTIVATED! +120', '#fde047');
     playBloomSound();
-    if (isTutorial && tutorialStep === 2) {
-      tutorialStep = 3;
-    }
 
     // Send step-by-step energy waves through connected tiles (left & right)
     if (tileIndex > 0) {
-      energyPulses.push({ fromIdx: tileIndex, toIdx: tileIndex - 1, dir: -1, t: 0, amount: 20 });
+      energyPulses.push({ fromIdx: tileIndex, toIdx: tileIndex - 1, dir: -1, t: 0, amount: 35 });
     }
     if (tileIndex < floraTiles.length - 1) {
-      energyPulses.push({ fromIdx: tileIndex, toIdx: tileIndex + 1, dir: 1, t: 0, amount: 20 });
+      energyPulses.push({ fromIdx: tileIndex, toIdx: tileIndex + 1, dir: 1, t: 0, amount: 35 });
     }
 
     // Purify nearby hazards above the conservatory floor
@@ -650,6 +647,9 @@
       score += 250;
       addPopup(W / 2, H - 150, '🚪 AUXILIARY DOORS OPEN! +250', '#4ade80');
       playBloomSound();
+      if (isTutorial && tutorialStep === 2) {
+        tutorialStep = 3;
+      }
       updateHUD();
     } else if (!shouldOpenDoors && auxDoorUnlocked && auxDoorOpen < 0.1) {
       auxDoorUnlocked = false;
@@ -1292,7 +1292,7 @@
     const steps = [
       'STEP 1/3 — MOVEMENT: Use A / D or ← / → to move across the conservatory',
       'STEP 2/3 — EMBER COLLECTION: Catch the falling Cooling Ember (🔥)',
-      'STEP 3/3 — THERMOPILE ALIGNMENT: Stand on a Pressed-Flora Tile & press [E]',
+      'STEP 3/3 — THERMOPILE & DOOR: Stand on a Flora Tile & press [E] to open the Auxiliary Door',
       '🎉 TUTORIAL COMPLETE! Press [Enter] to start Level 1'
     ];
     const msg = steps[tutorialStep] || steps[0];
