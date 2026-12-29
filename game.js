@@ -3,10 +3,13 @@
   const ctx = canvas.getContext('2d');
 
   // HUD Elements
+  const levelEl = document.getElementById('level-val');
+  const timeEl = document.getElementById('time-val');
   const scoreEl = document.getElementById('score-val');
   const bestEl = document.getElementById('best-val');
   const comboEl = document.getElementById('combo-val');
   const emberEl = document.getElementById('ember-val');
+  const networkStatusEl = document.getElementById('network-status-val');
   const tempEl = document.getElementById('temp-val');
   const thermopileFill = document.getElementById('thermopile-fill');
   const bloomHint = document.getElementById('bloom-hint');
@@ -286,10 +289,20 @@
   }
 
   function updateHUD() {
+    levelEl.textContent = isTutorial ? 'TUTORIAL' : `LVL ${selectedLevel}`;
+    const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
+    const secs = String(Math.floor(elapsed % 60)).padStart(2, '0');
+    timeEl.textContent = `${mins}:${secs}`;
+
     scoreEl.textContent = score;
     bestEl.textContent = bestScore;
     comboEl.textContent = `x${combo}`;
     emberEl.textContent = `🔥 ${emberCount}`;
+
+    const activeCount = (activatedNetworks[0] ? 1 : 0) + (activatedNetworks[1] ? 1 : 0);
+    const doorsOpen = auxDoors[0].open > 0.5 && auxDoors[1].open > 0.5;
+    networkStatusEl.textContent = doorsOpen ? 'OPEN' : `${activeCount}/2`;
+    networkStatusEl.style.color = doorsOpen ? '#4ade80' : '#f5cd79';
 
     const tempC = Math.round(16 + (thermopile / 100) * 24 + (bloomTimer > 0 ? 12 : 0));
     tempEl.textContent = `${tempC}°C`;
@@ -418,7 +431,13 @@
   }
 
   function update(dt) {
+    const prevSec = Math.floor(elapsed);
     elapsed += dt;
+    if (state === 'playing' && Math.floor(elapsed) !== prevSec) {
+      const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
+      const secs = String(Math.floor(elapsed % 60)).padStart(2, '0');
+      timeEl.textContent = `${mins}:${secs}`;
+    }
 
     // Floating pollen & rising embers always animate
     for (const p of pollen) {
@@ -1546,6 +1565,17 @@
   }
 
   canvas.addEventListener('mousemove', (e) => pointerMove(e.clientX));
+  canvas.addEventListener('click', () => {
+    if (state !== 'playing') return;
+    const idx = floraTiles.findIndex(
+      (t) => Math.abs(player.x - t.x) < t.w * 0.65 && Math.abs(player.y - (t.y - 28)) < 38
+    );
+    if (idx !== -1) {
+      activateNetworkFromTile(idx);
+    } else if (thermopile >= 100 && bloomTimer <= 0) {
+      activateSolarBloom();
+    }
+  });
   canvas.addEventListener('touchmove', (e) => {
     if (e.touches.length > 0) {
       pointerMove(e.touches[0].clientX);
