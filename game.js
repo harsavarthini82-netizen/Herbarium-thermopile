@@ -173,7 +173,7 @@
   function resetGame() {
     score = 0;
     combo = 1;
-    emberCount = 1;
+    emberCount = selectedLevel === 2 ? 0 : 1;
     lives = 3;
     thermopile = 25;
     bloomTimer = 0;
@@ -191,7 +191,7 @@
     });
     activatedNetworks = [false, false];
     floraTiles.forEach((t, idx) => {
-      t.charge = idx % 2 === 0 ? 45 : 20;
+      t.charge = selectedLevel === 2 ? 20 : idx % 2 === 0 ? 45 : 20;
       t.cooldown = 0;
     });
     unstableTiles.forEach((u) => {
@@ -762,19 +762,22 @@
     if (!isTutorial) {
       sporeSpawnTimer -= dt;
       if (sporeSpawnTimer <= 0) {
-        const fromLeft = Math.random() < 0.5;
-        const targetTile = floraTiles[Math.floor(Math.random() * floraTiles.length)];
-        const targetPlayer = Math.random() < 0.45;
-        sporeDrifts.push({
-          x: fromLeft ? -20 : W + 20,
-          y: 120 + Math.random() * (H - 220),
-          r: 14,
-          speed: (selectedLevel === 2 ? 95 : 70) + Math.random() * 25,
-          targetPlayer,
-          targetTile,
-          phase: Math.random() * Math.PI * 2
-        });
-        sporeSpawnTimer = selectedLevel === 2 ? 4.0 : 5.8;
+        const waveCount = selectedLevel === 2 ? 2 : 1;
+        for (let w = 0; w < waveCount; w++) {
+          const fromLeft = w === 0 ? Math.random() < 0.5 : w % 2 === 0;
+          const targetTile = floraTiles[Math.floor(Math.random() * floraTiles.length)];
+          const targetPlayer = selectedLevel === 2 ? w === 0 : Math.random() < 0.45;
+          sporeDrifts.push({
+            x: fromLeft ? -20 : W + 20,
+            y: 120 + Math.random() * (H - 220),
+            r: 14,
+            speed: (selectedLevel === 2 ? 105 : 70) + Math.random() * 25,
+            targetPlayer,
+            targetTile,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+        sporeSpawnTimer = selectedLevel === 2 ? 3.4 : 5.8;
       }
     }
 
