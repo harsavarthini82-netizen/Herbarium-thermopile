@@ -105,6 +105,19 @@
   // Input
   const keys = { left: false, right: false, up: false, down: false };
 
+  // Pressed-Flora Thermopile Network Tiles
+  const floraTiles = [130, 290, 450, 610, 770].map((x, idx) => ({
+    id: idx,
+    x,
+    y: H - 34,
+    w: 58,
+    h: 16,
+    charge: idx % 2 === 0 ? 45 : 20, // 0..100
+    leafAngle: (idx - 2) * 0.18,
+    cooldown: 0
+  }));
+  let energyPulses = [];
+
   // Entities
   let items = [];
   let particles = [];
@@ -139,6 +152,11 @@
     items = [];
     particles = [];
     popups = [];
+    energyPulses = [];
+    floraTiles.forEach((t, idx) => {
+      t.charge = idx % 2 === 0 ? 45 : 20;
+      t.cooldown = 0;
+    });
     player.x = W / 2;
     player.targetX = null;
     updateHUD();
