@@ -85,12 +85,16 @@
   const player = {
     x: W / 2,
     y: H - 62,
+    baseY: H - 62,
     w: 96,       // collector dish width
     h: 18,       // collector dish height
     bodyW: 36,
     bodyH: 42,
-    speed: 560,
+    maxSpeed: 580,
+    accel: 3400,
+    friction: 12,
     vx: 0,
+    vy: 0,
     targetX: null,
     tilt: 0,
     facing: 1,
@@ -99,7 +103,7 @@
   };
 
   // Input
-  const keys = { left: false, right: false };
+  const keys = { left: false, right: false, up: false, down: false };
 
   // Entities
   let items = [];
@@ -301,28 +305,45 @@
       bloomTimer = Math.max(0, bloomTimer - dt);
     }
 
-    // Player movement
+    // Smooth keyboard & pointer movement with acceleration + damping
     const prevX = player.x;
-    if (keys.left && !keys.right) {
+    const moveDirX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const moveDirY = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+
+    if (moveDirX !== 0) {
       player.targetX = null;
-      player.x -= player.speed * dt;
-    } else if (keys.right && !keys.left) {
-      player.targetX = null;
-      player.x += player.speed * dt;
+      player.vx += moveDirX * player.accel * dt;
+      player.vx = Math.max(-player.maxSpeed, Math.min(player.maxSpeed, player.vx));
     } else if (player.targetX !== null) {
       const diff = player.targetX - player.x;
-      player.x += diff * Math.min(1, dt * 16);
+      player.vx = diff * 14;
+      if (Math.abs(diff) < 1) player.vx = 0;
+    } else {
+      player.vx *= Math.exp(-player.friction * dt);
+      if (Math.abs(player.vx) < 4) player.vx = 0;
     }
+
+    if (moveDirY !== 0) {
+      player.vy += moveDirY * (player.accel * 0.65) * dt;
+      player.vy = Math.max(-260, Math.min(260, player.vy));
+    } else {
+      player.vy *= Math.exp(-player.friction * dt);
+      if (Math.abs(player.vy) < 4) player.vy = 0;
+    }
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
 
     const halfW = player.w / 2;
     player.x = Math.max(halfW + 10, Math.min(W - halfW - 10, player.x));
-    const dxMove = player.x - prevX;
-    player.vx = dt > 0 ? dxMove / dt : 0;
-    player.tilt = Math.max(-0.16, Math.min(0.16, dxMove * 0.014));
+    player.y = Math.max(H - 110, Math.min(H - 52, player.y));
 
-    if (Math.abs(dxMove) > 0.4) {
-      player.facing = dxMove > 0 ? 1 : -1;
-      player.walkPhase += dt * 14;
+    const dxMove = player.x - prevX;
+    player.tilt = Math.max(-0.16, Math.min(0.16, player.vx * 0.00028));
+
+    if (Math.abs(player.vx) > 25) {
+      player.facing = player.vx > 0 ? 1 : -1;
+      player.walkPhase += dt * (8 + Math.abs(player.vx) * 0.015);
     } else {
       player.walkPhase = 0;
     }
@@ -831,22 +852,40 @@
 
   // Event Listeners
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+    const key = e.key.toLowerCase();
+    if (e.key === 'ArrowLeft' || key === 'a') {
+      e.preventDefault();
+      keys.left = true;
+    }
+    if (e.key === 'ArrowRight' || key === 'd') {
+      e.preventDefault();
+      keys.right = true;
+    }
+    if (e.key === 'ArrowUp' || key === 'w') {
+      e.preventDefault();
+      keys.up = true;
+    }
+    if (e.key === 'ArrowDown' || key === 's') {
+      e.preventDefault();
+      keys.down = true;
+    }
     if (e.key === ' ') {
       if (state === 'playing') {
         e.preventDefault();
         activateSolarBloom();
       }
     }
-    if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+    if (key === 'p' || e.key === 'Escape') {
       if (state === 'playing' || state === 'paused') togglePause();
     }
   });
 
   window.addEventListener('keyup', (e) => {
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    const key = e.key.toLowerCase();
+    if (e.key === 'ArrowLeft' || key === 'a') keys.left = false;
+    if (e.key === 'ArrowRight' || key === 'd') keys.right = false;
+    if (e.key === 'ArrowUp' || key === 'w') keys.up = false;
+    if (e.key === 'ArrowDown' || key === 's') keys.down = false;
   });
 
   function pointerMove(clientX) {
