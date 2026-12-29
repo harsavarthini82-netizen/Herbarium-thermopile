@@ -22,6 +22,7 @@
   const finalBestEl = document.getElementById('final-best');
 
   const startBtn = document.getElementById('start-btn');
+  const tutorialBtn = document.getElementById('tutorial-btn');
   const resumeBtn = document.getElementById('resume-btn');
   const restartBtn = document.getElementById('restart-btn');
   const levelCards = document.querySelectorAll('.level-card');
@@ -72,6 +73,9 @@
   // Game State
   let state = 'start'; // 'start' | 'playing' | 'paused' | 'gameover'
   let selectedLevel = 1;
+  let isTutorial = false;
+  let tutorialStep = 0; // 0: move, 1: ember, 2: align/activate, 3: done
+  let tutorialMoveDist = 0;
   let score = 0;
   let bestScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
   let combo = 1;
@@ -187,7 +191,22 @@
 
   function startGame() {
     ensureAudio();
+    isTutorial = false;
     resetGame();
+    state = 'playing';
+    startOverlay.classList.remove('active');
+    pauseOverlay.classList.remove('active');
+    gameoverOverlay.classList.remove('active');
+  }
+
+  function startTutorial() {
+    ensureAudio();
+    isTutorial = true;
+    tutorialStep = 0;
+    tutorialMoveDist = 0;
+    resetGame();
+    emberCount = 0;
+    updateHUD();
     state = 'playing';
     startOverlay.classList.remove('active');
     pauseOverlay.classList.remove('active');
@@ -334,6 +353,9 @@
     score += 120;
     addPopup(tile.x, tile.y - 34, '⚡ NETWORK ACTIVATED! +120', '#fde047');
     playBloomSound();
+    if (isTutorial && tutorialStep === 2) {
+      tutorialStep = 3;
+    }
 
     // Send step-by-step energy waves through connected tiles (left & right)
     if (tileIndex > 0) {
@@ -431,13 +453,30 @@
     }
     player.idlePhase += dt * 3.5;
 
-    // Spawning
-    spawnTimer -= dt;
-    if (spawnTimer <= 0) {
-      spawnItem();
-      const minInterval = 0.28;
-      const maxInterval = Math.max(0.42, 0.95 - elapsed * 0.006);
-      spawnTimer = minInterval + Math.random() * (maxInterval - minInterval);
+    // Tutorial progression
+    if (isTutorial) {
+      if (tutorialStep === 0) {
+        tutorialMoveDist += Math.abs(dxMove);
+        if (tutorialMoveDist >= 160) {
+          tutorialStep = 1;
+          items.push({ x: W / 2, y: -20, r: 15, type: 'ember', vy: 110, vx: 0, phase: 0 });
+          addPopup(player.x, player.y - 40, '✓ MOVEMENT LEARNED!', '#4ade80');
+        }
+      } else if (tutorialStep === 1 && items.length === 0 && emberCount < 1) {
+        // Respawn tutorial ember if missed
+        items.push({ x: 200 + Math.random() * (W - 400), y: -20, r: 15, type: 'ember', vy: 110, vx: 0, phase: 0 });
+      }
+    }
+
+    // Spawning (disabled during tutorial)
+    if (!isTutorial) {
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnItem();
+        const minInterval = 0.28;
+        const maxInterval = Math.max(0.42, 0.95 - elapsed * 0.006);
+        spawnTimer = minInterval + Math.random() * (maxInterval - minInterval);
+      }
     }
 
     // Update items & collisions
@@ -490,6 +529,10 @@
           spawnBurst(item.x, item.y, '#fb923c', 14);
           addPopup(item.x, item.y - 12, `🔥 +1 EMBER`, '#fdba74');
           playTone(493.88, 0.16, 'triangle', 0.11, 659.25);
+          if (isTutorial && tutorialStep === 1) {
+            tutorialStep = 2;
+            addPopup(player.x, player.y - 40, '✓ EMBER COLLECTED!', '#4ade80');
+          }
         } else if (item.type === 'dew') {
           combo = Math.min(8, combo + 1);
           const pts = 150 * combo * mult;
@@ -1239,6 +1282,35 @@
       ctx.fillText(pop.text, pop.x, pop.y);
     }
     ctx.globalAlpha = 1;
+
+    if (isTutorial && state === 'playing') {
+      drawTutorialBanner();
+    }
+  }
+
+  function drawTutorialBanner() {
+    const steps = [
+      'STEP 1/3 — MOVEMENT: Use A / D or ← / → to move across the conservatory',
+      'STEP 2/3 — EMBER COLLECTION: Catch the falling Cooling Ember (🔥)',
+      'STEP 3/3 — THERMOPILE ALIGNMENT: Stand on a Pressed-Flora Tile & press [E]',
+      '🎉 TUTORIAL COMPLETE! Press [Enter] to start Level 1'
+    ];
+    const msg = steps[tutorialStep] || steps[0];
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(11, 27, 19, 0.85)';
+    ctx.strokeStyle = tutorialStep === 3 ? '#4ade80' : '#d4a348';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - 310, 16, 620, 38, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = tutorialStep === 3 ? '#4ade80' : '#fef3c7';
+    ctx.font = 'bold 14px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(msg, W / 2, 40);
+    ctx.restore();
   }
 
   function loop(timestamp) {
@@ -1282,6 +1354,9 @@
         if (idx !== -1) activateNetworkFromTile(idx);
       }
     }
+    if (e.key === 'Enter' && isTutorial && tutorialStep === 3) {
+      startGame();
+    }
     if (key === 'p' || e.key === 'Escape') {
       if (state === 'playing' || state === 'paused') togglePause();
     }
@@ -1324,6 +1399,7 @@
 
   pauseBtn.addEventListener('click', togglePause);
   startBtn.addEventListener('click', startGame);
+  tutorialBtn.addEventListener('click', startTutorial);
   resumeBtn.addEventListener('click', togglePause);
   restartBtn.addEventListener('click', startGame);
 
