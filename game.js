@@ -17,7 +17,10 @@
   // Overlays & Buttons
   const startOverlay = document.getElementById('start-overlay');
   const pauseOverlay = document.getElementById('pause-overlay');
+  const levelCompleteOverlay = document.getElementById('levelcomplete-overlay');
   const gameoverOverlay = document.getElementById('gameover-overlay');
+  const completeScoreEl = document.getElementById('complete-score');
+  const completeBestEl = document.getElementById('complete-best');
   const finalScoreEl = document.getElementById('final-score');
   const finalBestEl = document.getElementById('final-best');
 
@@ -25,6 +28,8 @@
   const tutorialBtn = document.getElementById('tutorial-btn');
   const resumeBtn = document.getElementById('resume-btn');
   const restartBtn = document.getElementById('restart-btn');
+  const nextLevelBtn = document.getElementById('next-level-btn');
+  const menuBtn = document.getElementById('menu-btn');
   const levelCards = document.querySelectorAll('.level-card');
 
   const W = canvas.width;
@@ -136,6 +141,7 @@
   let energyPulses = [];
   let auxDoorOpen = 0; // 0 (closed) to 1 (open)
   let auxDoorUnlocked = false;
+  let networkActivated = false;
 
   // Entities
   let items = [];
@@ -175,6 +181,7 @@
     energyPulses = [];
     auxDoorOpen = 0;
     auxDoorUnlocked = false;
+    networkActivated = false;
     floraTiles.forEach((t, idx) => {
       t.charge = idx % 2 === 0 ? 45 : 20;
       t.cooldown = 0;
@@ -196,6 +203,7 @@
     state = 'playing';
     startOverlay.classList.remove('active');
     pauseOverlay.classList.remove('active');
+    levelCompleteOverlay.classList.remove('active');
     gameoverOverlay.classList.remove('active');
   }
 
@@ -210,6 +218,7 @@
     state = 'playing';
     startOverlay.classList.remove('active');
     pauseOverlay.classList.remove('active');
+    levelCompleteOverlay.classList.remove('active');
     gameoverOverlay.classList.remove('active');
   }
 
@@ -222,6 +231,19 @@
       pauseOverlay.classList.remove('active');
       lastTime = performance.now();
     }
+  }
+
+  function triggerLevelComplete() {
+    state = 'levelcomplete';
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem(STORAGE_KEY, String(bestScore));
+    }
+    completeScoreEl.textContent = score;
+    completeBestEl.textContent = bestScore;
+    bestEl.textContent = bestScore;
+    levelCompleteOverlay.classList.add('active');
+    playBloomSound();
   }
 
   function triggerGameOver() {
@@ -348,6 +370,7 @@
 
     emberCount -= 1;
     tile.cooldown = 2.2;
+    networkActivated = true;
     tile.charge = Math.min(100, tile.charge + 35);
     thermopile = Math.min(100, thermopile + 20);
     score += 120;
@@ -653,6 +676,12 @@
       updateHUD();
     } else if (!shouldOpenDoors && auxDoorUnlocked && auxDoorOpen < 0.1) {
       auxDoorUnlocked = false;
+    }
+
+    // Check if player reached an open Auxiliary Exit Door after activating the network
+    if (networkActivated && auxDoorOpen > 0.5 && (player.x <= 58 || player.x >= W - 58)) {
+      triggerLevelComplete();
+      return;
     }
 
     // Update Unstable Floor Tiles (crumble exactly 2.0s after player steps on them)
@@ -1402,6 +1431,18 @@
   tutorialBtn.addEventListener('click', startTutorial);
   resumeBtn.addEventListener('click', togglePause);
   restartBtn.addEventListener('click', startGame);
+  nextLevelBtn.addEventListener('click', () => {
+    selectedLevel = selectedLevel === 1 ? 2 : 1;
+    levelCards.forEach((c) => {
+      c.classList.toggle('selected', Number(c.dataset.level) === selectedLevel);
+    });
+    startGame();
+  });
+  menuBtn.addEventListener('click', () => {
+    state = 'start';
+    levelCompleteOverlay.classList.remove('active');
+    startOverlay.classList.add('active');
+  });
 
   lastTime = performance.now();
   requestAnimationFrame(loop);
