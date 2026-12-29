@@ -435,66 +435,186 @@
   }
 
   function drawGreenhouseBackground() {
-    // Sky / Glasshouse gradient
+    // Sky / Glasshouse atmosphere
     const skyGrad = ctx.createLinearGradient(0, 0, 0, H);
     if (bloomTimer > 0) {
       skyGrad.addColorStop(0, '#2a4a24');
-      skyGrad.addColorStop(0.5, '#193822');
+      skyGrad.addColorStop(0.55, '#193822');
       skyGrad.addColorStop(1, '#0d2116');
     } else {
-      skyGrad.addColorStop(0, '#163526');
-      skyGrad.addColorStop(0.6, '#10281c');
-      skyGrad.addColorStop(1, '#0a1911');
+      skyGrad.addColorStop(0, '#143225');
+      skyGrad.addColorStop(0.6, '#0f271c');
+      skyGrad.addColorStop(1, '#091710');
     }
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, H);
 
+    // Glass wall panels & subtle reflections
+    ctx.save();
+    for (let x = 0; x < W; x += 150) {
+      const paneGrad = ctx.createLinearGradient(x, 0, x + 150, H - 34);
+      paneGrad.addColorStop(0, 'rgba(186, 230, 253, 0.05)');
+      paneGrad.addColorStop(0.5, 'rgba(164, 212, 160, 0.02)');
+      paneGrad.addColorStop(1, 'rgba(186, 230, 253, 0.04)');
+      ctx.fillStyle = paneGrad;
+      ctx.fillRect(x + 2, 0, 146, H - 34);
+    }
+
+    // Ironwork mullions & Victorian glass arches
+    ctx.strokeStyle = 'rgba(164, 212, 160, 0.18)';
+    ctx.lineWidth = 2.5;
+    for (let x = 0; x <= W; x += 150) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H - 34);
+      ctx.stroke();
+      if (x < W) {
+        ctx.beginPath();
+        ctx.arc(x + 75, 85, 75, Math.PI, 0);
+        ctx.stroke();
+      }
+    }
+    for (let y = 85; y < H - 40; y += 115) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // Warm diagonal sunbeams through glass roof
     ctx.save();
-    ctx.globalAlpha = bloomTimer > 0 ? 0.14 : 0.06;
+    ctx.globalAlpha = bloomTimer > 0 ? 0.15 : 0.07;
     ctx.fillStyle = '#fde68a';
     for (let i = 0; i < 4; i++) {
       ctx.beginPath();
       const x0 = 90 + i * 210;
       ctx.moveTo(x0, 0);
       ctx.lineTo(x0 + 85, 0);
-      ctx.lineTo(x0 - 65, H);
-      ctx.lineTo(x0 - 150, H);
+      ctx.lineTo(x0 - 65, H - 34);
+      ctx.lineTo(x0 - 150, H - 34);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
 
-    // Victorian glasshouse ironwork arches
-    ctx.strokeStyle = 'rgba(164, 212, 160, 0.12)';
-    ctx.lineWidth = 2;
-    for (let x = 150; x < W; x += 150) {
+    // Thermopile copper/brass network along walls & floor
+    ctx.save();
+    const pulse = 0.65 + 0.35 * Math.sin(elapsed * 3.2);
+    ctx.strokeStyle = 'rgba(212, 163, 72, 0.38)';
+    ctx.lineWidth = 3;
+    // Horizontal main conduit
+    ctx.beginPath();
+    ctx.moveTo(20, H - 42);
+    ctx.lineTo(W - 20, H - 42);
+    ctx.stroke();
+    // Vertical thermopile risers
+    [75, 225, 375, 525, 675, 825].forEach((nx, idx) => {
+      const topY = 140 + (idx % 2) * 55;
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, H - 28);
+      ctx.moveTo(nx, H - 42);
+      ctx.lineTo(nx, topY);
       ctx.stroke();
-    }
-    for (let y = 110; y < H - 40; y += 110) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-      ctx.stroke();
-    }
 
-    // Hanging botanical silhouettes
-    ctx.fillStyle = 'rgba(20, 52, 34, 0.75)';
-    [110, 320, 580, 790].forEach((fx, idx) => {
-      const len = 48 + (idx % 2) * 24;
+      // Glowing thermopile node
+      ctx.fillStyle = bloomTimer > 0
+        ? `rgba(253, 224, 71, ${0.75 * pulse})`
+        : `rgba(245, 158, 11, ${0.55 * pulse})`;
       ctx.beginPath();
-      ctx.ellipse(fx, len * 0.5, 24, len * 0.5, 0, 0, Math.PI * 2);
+      ctx.arc(nx, topY, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // Hanging botanical baskets
+    [150, 450, 750].forEach((bx) => {
+      ctx.strokeStyle = 'rgba(212, 163, 72, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx, 34);
+      ctx.stroke();
+
+      ctx.fillStyle = '#1b4332';
+      ctx.beginPath();
+      ctx.arc(bx, 46, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2d6a4f';
+      ctx.beginPath();
+      ctx.ellipse(bx - 12, 54, 12, 6, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(bx + 12, 54, 12, 6, 0.4, 0, Math.PI * 2);
       ctx.fill();
     });
 
-    // Greenhouse floor
-    ctx.fillStyle = '#1b1612';
-    ctx.fillRect(0, H - 24, W, 24);
+    // Lush green plants & terracotta pots along conservatory floor
+    [55, 185, 715, 845].forEach((px, idx) => {
+      const scale = idx === 0 || idx === 3 ? 1.15 : 0.9;
+      // Leaves
+      ctx.fillStyle = '#1b4332';
+      for (let a = -2; a <= 2; a++) {
+        ctx.save();
+        ctx.translate(px, H - 56);
+        ctx.rotate(a * 0.32);
+        ctx.beginPath();
+        ctx.ellipse(0, -18 * scale, 7 * scale, 22 * scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#40916c';
+      for (let a = -1; a <= 1; a++) {
+        ctx.save();
+        ctx.translate(px, H - 56);
+        ctx.rotate(a * 0.25);
+        ctx.beginPath();
+        ctx.ellipse(0, -15 * scale, 4.5 * scale, 16 * scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      // Terracotta pot
+      ctx.fillStyle = '#9c4221';
+      ctx.beginPath();
+      ctx.moveTo(px - 14, H - 56);
+      ctx.lineTo(px + 14, H - 56);
+      ctx.lineTo(px + 10, H - 34);
+      ctx.lineTo(px - 10, H - 34);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    // Conservatory floor tiles
+    const floorY = H - 34;
+    ctx.fillStyle = '#1c1917';
+    ctx.fillRect(0, floorY, W, 34);
+    const tileW = 36;
+    for (let tx = 0; tx < W; tx += tileW) {
+      const isAlt = (tx / tileW) % 2 === 0;
+      ctx.fillStyle = isAlt ? '#292524' : '#3f2e21';
+      ctx.fillRect(tx + 1, floorY + 2, tileW - 2, 15);
+      ctx.fillStyle = isAlt ? '#3f2e21' : '#292524';
+      ctx.fillRect(tx + 1, floorY + 18, tileW - 2, 15);
+    }
     ctx.fillStyle = '#d4a348';
-    ctx.fillRect(0, H - 25, W, 2);
+    ctx.fillRect(0, floorY, W, 2);
+
+    // Glowing ember braziers on the floor
+    [290, 610].forEach((ex) => {
+      const emberGlow = ctx.createRadialGradient(ex, floorY, 2, ex, floorY, 28);
+      emberGlow.addColorStop(0, 'rgba(251, 146, 60, 0.75)');
+      emberGlow.addColorStop(0.5, 'rgba(234, 88, 12, 0.25)');
+      emberGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      ctx.fillStyle = emberGlow;
+      ctx.beginPath();
+      ctx.arc(ex, floorY, 28, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Rising glowing embers
+    for (const e of embers) {
+      ctx.fillStyle = `rgba(251, 146, 60, ${e.alpha})`;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Floating pollen
     for (const p of pollen) {
