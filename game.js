@@ -116,31 +116,33 @@
   // Input
   const keys = { left: false, right: false, up: false, down: false };
 
-  // Pressed-Flora Thermopile Network Tiles
-  const floraTiles = [130, 290, 450, 610, 770].map((x, idx) => ({
-    id: idx,
-    x,
-    y: H - 34,
-    w: 58,
-    h: 16,
-    charge: idx % 2 === 0 ? 45 : 20, // 0..100
-    leafAngle: (idx - 2) * 0.18,
-    cooldown: 0
-  }));
+  // Split-Lane Conservatory & Multiple Thermopile Networks
+  const LOWER_LANE_Y = H - 34;
+  const UPPER_LANE_Y = H - 230;
+
+  // Network 0: Lower Ground Lane | Network 1: Upper Mezzanine Lane
+  const floraTiles = [
+    { id: 0, network: 0, x: 200, y: LOWER_LANE_Y, w: 58, h: 16, charge: 45, leafAngle: -0.2, cooldown: 0 },
+    { id: 1, network: 0, x: 550, y: LOWER_LANE_Y, w: 58, h: 16, charge: 30, leafAngle: 0, cooldown: 0 },
+    { id: 2, network: 0, x: 900, y: LOWER_LANE_Y, w: 58, h: 16, charge: 45, leafAngle: 0.2, cooldown: 0 },
+    { id: 3, network: 1, x: 280, y: UPPER_LANE_Y, w: 58, h: 16, charge: 40, leafAngle: -0.15, cooldown: 0 },
+    { id: 4, network: 1, x: 550, y: UPPER_LANE_Y, w: 58, h: 16, charge: 25, leafAngle: 0, cooldown: 0 },
+    { id: 5, network: 1, x: 820, y: UPPER_LANE_Y, w: 58, h: 16, charge: 40, leafAngle: 0.15, cooldown: 0 }
+  ];
+
   // Unstable Floor Tiles (crumble 2.0s after being stepped on)
-  const unstableTiles = [210, 370, 530, 690].map((x) => ({
-    x,
-    y: H - 34,
-    w: 48,
-    h: 16,
-    state: 'intact', // 'intact' | 'crumbling' | 'crumbled'
-    timer: 2.0,
-    respawnTimer: 0
-  }));
+  const unstableTiles = [
+    { x: 375, y: LOWER_LANE_Y, w: 48, h: 16, state: 'intact', timer: 2.0, respawnTimer: 0 },
+    { x: 725, y: LOWER_LANE_Y, w: 48, h: 16, state: 'intact', timer: 2.0, respawnTimer: 0 },
+    { x: 415, y: UPPER_LANE_Y, w: 48, h: 16, state: 'intact', timer: 2.0, respawnTimer: 0 },
+    { x: 685, y: UPPER_LANE_Y, w: 48, h: 16, state: 'intact', timer: 2.0, respawnTimer: 0 }
+  ];
 
   let energyPulses = [];
-  let auxDoorOpen = 0; // 0 (closed) to 1 (open)
-  let auxDoorUnlocked = false;
+  const auxDoors = [
+    { open: 0, unlocked: false, laneY: LOWER_LANE_Y, side: 'left', network: 0 },
+    { open: 0, unlocked: false, laneY: UPPER_LANE_Y, side: 'right', network: 1 }
+  ];
   let networkActivated = false;
 
   // Entities
@@ -179,8 +181,10 @@
     particles = [];
     popups = [];
     energyPulses = [];
-    auxDoorOpen = 0;
-    auxDoorUnlocked = false;
+    auxDoors.forEach((d) => {
+      d.open = 0;
+      d.unlocked = false;
+    });
     networkActivated = false;
     floraTiles.forEach((t, idx) => {
       t.charge = idx % 2 === 0 ? 45 : 20;
@@ -377,12 +381,14 @@
     addPopup(tile.x, tile.y - 34, '⚡ NETWORK ACTIVATED! +120', '#fde047');
     playBloomSound();
 
-    // Send step-by-step energy waves through connected tiles (left & right)
-    if (tileIndex > 0) {
-      energyPulses.push({ fromIdx: tileIndex, toIdx: tileIndex - 1, dir: -1, t: 0, amount: 35 });
+    // Send step-by-step energy waves through connected tiles in the same network
+    const netTiles = floraTiles.filter((t) => t.network === tile.network);
+    const netPos = netTiles.findIndex((t) => t.id === tile.id);
+    if (netPos > 0) {
+      energyPulses.push({ fromIdx: tile.id, toIdx: netTiles[netPos - 1].id, dir: -1, network: tile.network, t: 0, amount: 35 });
     }
-    if (tileIndex < floraTiles.length - 1) {
-      energyPulses.push({ fromIdx: tileIndex, toIdx: tileIndex + 1, dir: 1, t: 0, amount: 35 });
+    if (netPos < netTiles.length - 1) {
+      energyPulses.push({ fromIdx: tile.id, toIdx: netTiles[netPos + 1].id, dir: 1, network: tile.network, t: 0, amount: 35 });
     }
 
     // Purify nearby hazards above the conservatory floor
@@ -460,7 +466,7 @@
 
     const halfW = player.w / 2;
     player.x = Math.max(halfW + 10, Math.min(W - halfW - 10, player.x));
-    player.y = Math.max(H - 110, Math.min(H - 52, player.y));
+    player.y = Math.max(UPPER_LANE_Y - 52, Math.min(LOWER_LANE_Y - 18, player.y));
 
     const dxMove = player.x - prevX;
     player.tilt = Math.max(-0.16, Math.min(0.16, player.vx * 0.00028));
@@ -618,7 +624,7 @@
       tile.charge = Math.min(100, tile.charge + dt * 2.5);
 
       // Player standing on / near a pressed-flora tile transfers energy
-      const onTile = Math.abs(player.x - tile.x) < tile.w * 0.65 && player.y >= H - 86;
+      const onTile = Math.abs(player.x - tile.x) < tile.w * 0.65 && Math.abs(player.y - (tile.y - 28)) < 38;
       if (onTile && tile.charge >= 30 && tile.cooldown <= 0) {
         const transfer = Math.round(tile.charge * 0.45);
         tile.charge -= transfer;
@@ -628,12 +634,13 @@
         addPopup(tile.x, tile.y - 26, `⚡ +${Math.round(transfer * 0.55)} HEAT`, '#fbbf24');
         playTone(587.33, 0.14, 'triangle', 0.08, 740);
 
-        // Send energy pulses to connected neighbor tiles
-        if (i > 0) {
-          energyPulses.push({ fromIdx: i, toIdx: i - 1, t: 0, amount: 12 });
+        const netTiles = floraTiles.filter((t) => t.network === tile.network);
+        const netPos = netTiles.findIndex((t) => t.id === tile.id);
+        if (netPos > 0) {
+          energyPulses.push({ fromIdx: tile.id, toIdx: netTiles[netPos - 1].id, dir: -1, network: tile.network, t: 0, amount: 12 });
         }
-        if (i < floraTiles.length - 1) {
-          energyPulses.push({ fromIdx: i, toIdx: i + 1, t: 0, amount: 12 });
+        if (netPos < netTiles.length - 1) {
+          energyPulses.push({ fromIdx: tile.id, toIdx: netTiles[netPos + 1].id, dir: 1, network: tile.network, t: 0, amount: 12 });
         }
         updateHUD();
       }
@@ -648,10 +655,12 @@
         if (target) {
           target.charge = Math.min(100, target.charge + p.amount);
           spawnBurst(target.x, target.y, '#fde047', 6);
-          if (p.dir) {
-            const nextIdx = p.toIdx + p.dir;
-            if (nextIdx >= 0 && nextIdx < floraTiles.length) {
-              energyPulses.push({ fromIdx: p.toIdx, toIdx: nextIdx, dir: p.dir, t: 0, amount: p.amount });
+          if (p.dir && p.network !== undefined) {
+            const netTiles = floraTiles.filter((t) => t.network === p.network);
+            const netPos = netTiles.findIndex((t) => t.id === p.toIdx);
+            const nextPos = netPos + p.dir;
+            if (nextPos >= 0 && nextPos < netTiles.length) {
+              energyPulses.push({ fromIdx: p.toIdx, toIdx: netTiles[nextPos].id, dir: p.dir, network: p.network, t: 0, amount: p.amount });
             }
           }
         }
@@ -659,34 +668,40 @@
       }
     }
 
-    // Check if thermopile network has enough energy (>= 70% average) to open Auxiliary Doors
-    const avgNetworkCharge =
-      floraTiles.reduce((sum, t) => sum + t.charge, 0) / floraTiles.length;
-    const shouldOpenDoors = avgNetworkCharge >= 70;
-    auxDoorOpen += ((shouldOpenDoors ? 1 : 0) - auxDoorOpen) * Math.min(1, dt * 4);
+    // Check both thermopile networks independently for their respective Auxiliary Doors
+    for (const door of auxDoors) {
+      const netTiles = floraTiles.filter((t) => t.network === door.network);
+      const avgCharge = netTiles.reduce((sum, t) => sum + t.charge, 0) / netTiles.length;
+      const shouldOpen = avgCharge >= 70;
+      door.open += ((shouldOpen ? 1 : 0) - door.open) * Math.min(1, dt * 4);
 
-    if (shouldOpenDoors && !auxDoorUnlocked) {
-      auxDoorUnlocked = true;
-      score += 250;
-      addPopup(W / 2, H - 150, '🚪 AUXILIARY DOORS OPEN! +250', '#4ade80');
-      playBloomSound();
-      if (isTutorial && tutorialStep === 2) {
-        tutorialStep = 3;
+      if (shouldOpen && !door.unlocked) {
+        door.unlocked = true;
+        score += 250;
+        addPopup(door.side === 'left' ? 120 : W - 120, door.laneY - 120, '🚪 AUXILIARY DOOR OPEN! +250', '#4ade80');
+        playBloomSound();
+        if (isTutorial && tutorialStep === 2) {
+          tutorialStep = 3;
+        }
+        updateHUD();
+      } else if (!shouldOpen && door.unlocked && door.open < 0.1) {
+        door.unlocked = false;
       }
-      updateHUD();
-    } else if (!shouldOpenDoors && auxDoorUnlocked && auxDoorOpen < 0.1) {
-      auxDoorUnlocked = false;
-    }
 
-    // Check if player reached an open Auxiliary Exit Door after activating the network
-    if (networkActivated && auxDoorOpen > 0.5 && (player.x <= 58 || player.x >= W - 58)) {
-      triggerLevelComplete();
-      return;
+      // Check if player reached this open Auxiliary Exit Door after activating the network
+      if (networkActivated && door.open > 0.5) {
+        const atDoorX = door.side === 'left' ? player.x <= 62 : player.x >= W - 62;
+        const atDoorY = Math.abs(player.y - (door.laneY - 28)) < 55;
+        if (atDoorX && atDoorY) {
+          triggerLevelComplete();
+          return;
+        }
+      }
     }
 
     // Update Unstable Floor Tiles (crumble exactly 2.0s after player steps on them)
     for (const u of unstableTiles) {
-      const onUnstable = Math.abs(player.x - u.x) < u.w * 0.55 && player.y >= H - 86;
+      const onUnstable = Math.abs(player.x - u.x) < u.w * 0.55 && Math.abs(player.y - (u.y - 28)) < 38;
 
       if (u.state === 'intact' && onUnstable) {
         u.state = 'crumbling';
@@ -885,6 +900,12 @@
       ctx.fill();
     });
 
+    // Upper Mezzanine Lane walkway
+    ctx.fillStyle = '#292524';
+    ctx.fillRect(40, UPPER_LANE_Y, W - 80, 14);
+    ctx.fillStyle = '#d4a348';
+    ctx.fillRect(40, UPPER_LANE_Y, W - 80, 2);
+
     // Conservatory floor tiles
     const floorY = H - 34;
     ctx.fillStyle = '#1c1917';
@@ -934,16 +955,19 @@
   }
 
   function drawFloraNetwork() {
-    // Connected copper conduits between pressed-flora tiles
+    // Connected copper conduits for each thermopile network
     ctx.save();
     ctx.strokeStyle = 'rgba(212, 163, 72, 0.55)';
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    floraTiles.forEach((tile, idx) => {
-      if (idx === 0) ctx.moveTo(tile.x, tile.y + 4);
-      else ctx.lineTo(tile.x, tile.y + 4);
+    [0, 1].forEach((netId) => {
+      const netTiles = floraTiles.filter((t) => t.network === netId);
+      ctx.beginPath();
+      netTiles.forEach((tile, idx) => {
+        if (idx === 0) ctx.moveTo(tile.x, tile.y + 4);
+        else ctx.lineTo(tile.x, tile.y + 4);
+      });
+      ctx.stroke();
     });
-    ctx.stroke();
 
     // Animated energy pulses & glowing trails along conduits
     for (const p of energyPulses) {
@@ -987,7 +1011,7 @@
       const isReady = tile.charge >= 30 && tile.cooldown <= 0;
 
       // Tile base
-      const playerOnTile = Math.abs(player.x - tile.x) < tile.w * 0.65 && player.y >= H - 86;
+      const playerOnTile = Math.abs(player.x - tile.x) < tile.w * 0.65 && Math.abs(player.y - (tile.y - 28)) < 38;
       ctx.fillStyle = playerOnTile ? '#2b593d' : isReady ? '#1e3f2b' : '#16281d';
       ctx.strokeStyle = playerOnTile ? '#fde047' : isReady ? '#f5cd79' : 'rgba(212, 163, 72, 0.45)';
       ctx.lineWidth = playerOnTile || isReady ? 2.2 : 1.2;
@@ -1091,34 +1115,31 @@
   function drawAuxiliaryDoors() {
     const doorH = 104;
     const doorW = 28;
-    const doorY = H - 34 - doorH;
-    const slide = auxDoorOpen * 22;
 
-    [
-      { x: 10, dir: -1 },
-      { x: W - 10 - doorW, dir: 1 }
-    ].forEach((d) => {
+    auxDoors.forEach((d) => {
+      const doorY = d.laneY - doorH;
+      const doorX = d.side === 'left' ? 10 : W - 10 - doorW;
+      const dir = d.side === 'left' ? -1 : 1;
+      const slide = d.open * 22;
+
       ctx.save();
-      // Warm sanctuary glow behind open door
-      if (auxDoorOpen > 0.05) {
-        ctx.fillStyle = `rgba(74, 222, 128, ${0.28 * auxDoorOpen})`;
-        ctx.fillRect(d.x, doorY, doorW, doorH);
+      if (d.open > 0.05) {
+        ctx.fillStyle = `rgba(74, 222, 128, ${0.28 * d.open})`;
+        ctx.fillRect(doorX, doorY, doorW, doorH);
       }
 
-      // Sliding brass-framed glass door panel
-      ctx.translate(d.dir * slide, 0);
-      ctx.fillStyle = auxDoorOpen > 0.5 ? 'rgba(52, 211, 153, 0.35)' : 'rgba(22, 53, 38, 0.85)';
-      ctx.strokeStyle = auxDoorOpen > 0.5 ? '#4ade80' : '#d4a348';
+      ctx.translate(dir * slide, 0);
+      ctx.fillStyle = d.open > 0.5 ? 'rgba(52, 211, 153, 0.35)' : 'rgba(22, 53, 38, 0.85)';
+      ctx.strokeStyle = d.open > 0.5 ? '#4ade80' : '#d4a348';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(d.x, doorY, doorW, doorH, 4);
+      ctx.roundRect(doorX, doorY, doorW, doorH, 4);
       ctx.fill();
       ctx.stroke();
 
-      // Door status indicator light
-      ctx.fillStyle = auxDoorOpen > 0.5 ? '#4ade80' : '#fb923c';
+      ctx.fillStyle = d.open > 0.5 ? '#4ade80' : '#fb923c';
       ctx.beginPath();
-      ctx.arc(d.x + doorW / 2, doorY - 8, 4, 0, Math.PI * 2);
+      ctx.arc(doorX + doorW / 2, doorY - 8, 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     });
@@ -1378,7 +1399,7 @@
     if (key === 'e') {
       if (state === 'playing') {
         const idx = floraTiles.findIndex(
-          (t) => Math.abs(player.x - t.x) < t.w * 0.65 && player.y >= H - 86
+          (t) => Math.abs(player.x - t.x) < t.w * 0.65 && Math.abs(player.y - (t.y - 28)) < 38
         );
         if (idx !== -1) activateNetworkFromTile(idx);
       }
