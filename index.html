@@ -50,13 +50,28 @@
 
       <!-- Start Overlay -->
       <section id="start-overlay" class="overlay active">
-        <div class="overlay-card">
+        <div class="overlay-card start-card">
           <div class="botanical-badge">VICTORIAN GLASSHOUSE ARCADE</div>
-          <h1>Herbarium Thermopile</h1>
+          <h1 class="game-title">🌿 Herbarium Thermopile</h1>
           <p class="subtitle">
             Tend the glasshouse! Catch falling <strong>Sunbeams</strong> &amp; <strong>Dewdrops</strong> to charge the brass thermopile.
             Avoid <strong>Frost Crystals</strong> &amp; <strong>Blight Spores</strong>.
           </p>
+
+          <div class="level-section">
+            <span class="section-label">SELECT CONSERVATORY LEVEL</span>
+            <div class="level-grid">
+              <button type="button" class="level-card selected" data-level="1">
+                <span class="level-title">☀️ Level 1: Sunlit Conservatory</span>
+                <span class="level-desc">Gentle pace &bull; Standard hazards &bull; 1x Score</span>
+              </button>
+              <button type="button" class="level-card" data-level="2">
+                <span class="level-title">❄️ Level 2: Frostbound Glasshouse</span>
+                <span class="level-desc">Fast pace &bull; Dense frost &amp; blight &bull; 1.5x Score</span>
+              </button>
+            </div>
+          </div>
+
           <div class="legend-grid">
             <div class="legend-item"><span class="dot sun"></span>Sunbeam (+100, +Heat)</div>
             <div class="legend-item"><span class="dot dew"></span>Dewdrop (+150, +Combo)</div>
@@ -65,9 +80,9 @@
           </div>
           <p class="controls-hint">
             Move: <strong>Mouse / Touch</strong> or <strong>A / D</strong> &bull;
-            Overdrive: <strong>Spacebar</strong>
+            Overdrive: <strong>Spacebar</strong> &bull; Pause: <strong>P</strong>
           </p>
-          <button id="start-btn" class="primary-btn">Enter the Glasshouse</button>
+          <button id="start-btn" class="primary-btn play-btn">▶ Play Now</button>
         </div>
       </section>
 

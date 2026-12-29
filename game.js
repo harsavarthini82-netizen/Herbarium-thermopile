@@ -23,6 +23,7 @@
   const startBtn = document.getElementById('start-btn');
   const resumeBtn = document.getElementById('resume-btn');
   const restartBtn = document.getElementById('restart-btn');
+  const levelCards = document.querySelectorAll('.level-card');
 
   const W = canvas.width;
   const H = canvas.height;
@@ -69,6 +70,7 @@
 
   // Game State
   let state = 'start'; // 'start' | 'playing' | 'paused' | 'gameover'
+  let selectedLevel = 1;
   let score = 0;
   let bestScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
   let combo = 1;
@@ -226,10 +228,11 @@
 
   function spawnItem() {
     const difficulty = Math.min(1, elapsed / 75);
+    const levelBoost = selectedLevel === 2 ? 0.28 : 0;
     const roll = Math.random();
     let type = 'sun';
 
-    const hazardChance = 0.24 + difficulty * 0.22;
+    const hazardChance = 0.22 + difficulty * 0.22 + levelBoost * 0.45;
     if (roll < hazardChance * 0.62) {
       type = 'frost';
     } else if (roll < hazardChance) {
@@ -241,7 +244,7 @@
     }
 
     const r = type === 'sun' ? 15 : type === 'dew' ? 13 : 15;
-    const baseSpeed = 145 + difficulty * 145 + Math.random() * 65;
+    const baseSpeed = (145 + difficulty * 145 + Math.random() * 65) * (selectedLevel === 2 ? 1.25 : 1);
 
     items.push({
       x: 34 + Math.random() * (W - 68),
@@ -303,7 +306,7 @@
     }
 
     // Update items & collisions
-    const mult = bloomTimer > 0 ? 2 : 1;
+    const mult = (bloomTimer > 0 ? 2 : 1) * (selectedLevel === 2 ? 1.5 : 1);
 
     for (let i = items.length - 1; i >= 0; i--) {
       const item = items[i];
@@ -645,6 +648,14 @@
   muteBtn.addEventListener('click', () => {
     isMuted = !isMuted;
     muteBtn.textContent = isMuted ? '🔇' : '🔊';
+  });
+
+  levelCards.forEach((card) => {
+    card.addEventListener('click', () => {
+      levelCards.forEach((c) => c.classList.remove('selected'));
+      card.classList.add('selected');
+      selectedLevel = Number(card.dataset.level) || 1;
+    });
   });
 
   pauseBtn.addEventListener('click', togglePause);
