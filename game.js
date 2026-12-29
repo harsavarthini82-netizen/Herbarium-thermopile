@@ -119,6 +119,8 @@
     cooldown: 0
   }));
   let energyPulses = [];
+  let auxDoorOpen = 0; // 0 (closed) to 1 (open)
+  let auxDoorUnlocked = false;
 
   // Entities
   let items = [];
@@ -156,6 +158,8 @@
     particles = [];
     popups = [];
     energyPulses = [];
+    auxDoorOpen = 0;
+    auxDoorUnlocked = false;
     floraTiles.forEach((t, idx) => {
       t.charge = idx % 2 === 0 ? 45 : 20;
       t.cooldown = 0;
@@ -576,6 +580,22 @@
       }
     }
 
+    // Check if thermopile network has enough energy (>= 70% average) to open Auxiliary Doors
+    const avgNetworkCharge =
+      floraTiles.reduce((sum, t) => sum + t.charge, 0) / floraTiles.length;
+    const shouldOpenDoors = avgNetworkCharge >= 70;
+    auxDoorOpen += ((shouldOpenDoors ? 1 : 0) - auxDoorOpen) * Math.min(1, dt * 4);
+
+    if (shouldOpenDoors && !auxDoorUnlocked) {
+      auxDoorUnlocked = true;
+      score += 250;
+      addPopup(W / 2, H - 150, '🚪 AUXILIARY DOORS OPEN! +250', '#4ade80');
+      playBloomSound();
+      updateHUD();
+    } else if (!shouldOpenDoors && auxDoorUnlocked && auxDoorOpen < 0.1) {
+      auxDoorUnlocked = false;
+    }
+
     // Update particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -778,6 +798,7 @@
     }
 
     drawFloraNetwork();
+    drawAuxiliaryDoors();
 
     // Floating pollen
     for (const p of pollen) {
@@ -875,6 +896,42 @@
       ctx.fillRect(tile.x - 20, tile.y + 9, 40 * ratio, 3);
     }
     ctx.restore();
+  }
+
+  function drawAuxiliaryDoors() {
+    const doorH = 104;
+    const doorW = 28;
+    const doorY = H - 34 - doorH;
+    const slide = auxDoorOpen * 22;
+
+    [
+      { x: 10, dir: -1 },
+      { x: W - 10 - doorW, dir: 1 }
+    ].forEach((d) => {
+      ctx.save();
+      // Warm sanctuary glow behind open door
+      if (auxDoorOpen > 0.05) {
+        ctx.fillStyle = `rgba(74, 222, 128, ${0.28 * auxDoorOpen})`;
+        ctx.fillRect(d.x, doorY, doorW, doorH);
+      }
+
+      // Sliding brass-framed glass door panel
+      ctx.translate(d.dir * slide, 0);
+      ctx.fillStyle = auxDoorOpen > 0.5 ? 'rgba(52, 211, 153, 0.35)' : 'rgba(22, 53, 38, 0.85)';
+      ctx.strokeStyle = auxDoorOpen > 0.5 ? '#4ade80' : '#d4a348';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(d.x, doorY, doorW, doorH, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Door status indicator light
+      ctx.fillStyle = auxDoorOpen > 0.5 ? '#4ade80' : '#fb923c';
+      ctx.beginPath();
+      ctx.arc(d.x + doorW / 2, doorY - 8, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
   }
 
   function circleIntersectsRect(cx, cy, cr, rx, ry, rw, rh) {
