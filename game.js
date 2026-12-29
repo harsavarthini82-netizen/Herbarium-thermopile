@@ -6,6 +6,7 @@
   const scoreEl = document.getElementById('score-val');
   const bestEl = document.getElementById('best-val');
   const comboEl = document.getElementById('combo-val');
+  const emberEl = document.getElementById('ember-val');
   const tempEl = document.getElementById('temp-val');
   const thermopileFill = document.getElementById('thermopile-fill');
   const bloomHint = document.getElementById('bloom-hint');
@@ -74,6 +75,7 @@
   let score = 0;
   let bestScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
   let combo = 1;
+  let emberCount = 1; // start with 1 cooling ember
   let lives = 3;
   let thermopile = 20; // 0 to 100
   let bloomTimer = 0; // > 0 when Solar Bloom Overdrive is active
@@ -144,6 +146,7 @@
   function resetGame() {
     score = 0;
     combo = 1;
+    emberCount = 1;
     lives = 3;
     thermopile = 25;
     bloomTimer = 0;
@@ -217,6 +220,7 @@
     scoreEl.textContent = score;
     bestEl.textContent = bestScore;
     comboEl.textContent = `x${combo}`;
+    emberEl.textContent = `🔥 ${emberCount}`;
 
     const tempC = Math.round(16 + (thermopile / 100) * 24 + (bloomTimer > 0 ? 12 : 0));
     tempEl.textContent = `${tempC}°C`;
@@ -272,7 +276,9 @@
       type = 'frost';
     } else if (roll < hazardChance) {
       type = 'blight';
-    } else if (roll < hazardChance + 0.22) {
+    } else if (roll < hazardChance + 0.16) {
+      type = 'ember';
+    } else if (roll < hazardChance + 0.34) {
       type = 'dew';
     } else {
       type = 'sun';
@@ -295,7 +301,13 @@
   function activateNetworkFromTile(tileIndex) {
     const tile = floraTiles[tileIndex];
     if (!tile || tile.cooldown > 0) return;
+    if (emberCount < 1) {
+      addPopup(tile.x, tile.y - 30, 'NEED 1 EMBER!', '#fb923c');
+      playTone(220, 0.12, 'triangle', 0.08, 160);
+      return;
+    }
 
+    emberCount -= 1;
     tile.cooldown = 2.2;
     tile.charge = Math.max(0, tile.charge - 25);
     thermopile = Math.min(100, thermopile + 20);
@@ -303,11 +315,12 @@
     addPopup(tile.x, tile.y - 34, '⚡ NETWORK ACTIVATED! +120', '#fde047');
     playBloomSound();
 
-    // Send energy pulses to all connected tiles
-    for (let j = 0; j < floraTiles.length; j++) {
-      if (j !== tileIndex) {
-        energyPulses.push({ fromIdx: tileIndex, toIdx: j, t: 0, amount: 22 });
-      }
+    // Send step-by-step energy waves through connected tiles (left & right)
+    if (tileIndex > 0) {
+      energyPulses.push({ fromIdx: tileIndex, toIdx: tileIndex - 1, dir: -1, t: 0, amount: 20 });
+    }
+    if (tileIndex < floraTiles.length - 1) {
+      energyPulses.push({ fromIdx: tileIndex, toIdx: tileIndex + 1, dir: 1, t: 0, amount: 20 });
     }
 
     // Purify nearby hazards above the conservatory floor
@@ -450,6 +463,13 @@
           spawnBurst(item.x, item.y, '#fbbf24', 14);
           addPopup(item.x, item.y - 12, `+${pts}`, '#fde047');
           playTone(523.25 + combo * 25, 0.14, 'sine', 0.1, 660);
+        } else if (item.type === 'ember') {
+          emberCount += 1;
+          const pts = 75 * mult;
+          score += pts;
+          spawnBurst(item.x, item.y, '#fb923c', 14);
+          addPopup(item.x, item.y - 12, `🔥 +1 EMBER`, '#fdba74');
+          playTone(493.88, 0.16, 'triangle', 0.11, 659.25);
         } else if (item.type === 'dew') {
           combo = Math.min(8, combo + 1);
           const pts = 150 * combo * mult;
@@ -536,13 +556,22 @@
       }
     }
 
-    // Update energy pulses traveling between connected tiles
+    // Update energy pulses hopping step-by-step through connected tiles
     for (let i = energyPulses.length - 1; i >= 0; i--) {
       const p = energyPulses[i];
-      p.t += dt * 2.4;
+      p.t += dt * 3.2;
       if (p.t >= 1) {
         const target = floraTiles[p.toIdx];
-        if (target) target.charge = Math.min(100, target.charge + p.amount);
+        if (target) {
+          target.charge = Math.min(100, target.charge + p.amount);
+          spawnBurst(target.x, target.y, '#fde047', 6);
+          if (p.dir) {
+            const nextIdx = p.toIdx + p.dir;
+            if (nextIdx >= 0 && nextIdx < floraTiles.length) {
+              energyPulses.push({ fromIdx: p.toIdx, toIdx: nextIdx, dir: p.dir, t: 0, amount: p.amount });
+            }
+          }
+        }
         energyPulses.splice(i, 1);
       }
     }
@@ -771,18 +800,38 @@
     });
     ctx.stroke();
 
-    // Animated energy pulses along conduits
+    // Animated energy pulses & glowing trails along conduits
     for (const p of energyPulses) {
       const a = floraTiles[p.fromIdx];
       const b = floraTiles[p.toIdx];
       if (!a || !b) continue;
       const px = a.x + (b.x - a.x) * p.t;
       const py = a.y + 4;
-      ctx.fillStyle = '#fde047';
-      ctx.shadowColor = '#fbbf24';
-      ctx.shadowBlur = 10;
+
+      // Active conduit segment highlight
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.75)';
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.moveTo(a.x, py);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+
+      // Trailing energy sparks
+      for (let s = 1; s <= 3; s++) {
+        const st = Math.max(0, p.t - s * 0.08);
+        const sx = a.x + (b.x - a.x) * st;
+        ctx.fillStyle = `rgba(251, 191, 36, ${0.65 - s * 0.18})`;
+        ctx.beginPath();
+        ctx.arc(sx, py, 4.5 - s * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Leading energy orb
+      ctx.fillStyle = '#fef08a';
+      ctx.shadowColor = '#fbbf24';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(px, py, 6, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.shadowBlur = 0;
@@ -934,6 +983,20 @@
       ctx.fillStyle = '#fffbeb';
       ctx.beginPath();
       ctx.arc(-3, -3, item.r * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (item.type === 'ember') {
+      ctx.shadowColor = '#fb923c';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.arc(0, 0, item.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fed7aa';
+      ctx.beginPath();
+      ctx.arc(-3, -3, item.r * 0.42, 0, Math.PI * 2);
       ctx.fill();
     } else if (item.type === 'dew') {
       ctx.shadowColor = '#38bdf8';
