@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Herbarium Thermopile</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="greenhouse-frame">
+    <header class="hud">
+      <div class="hud-group">
+        <div class="hud-card">
+          <span class="hud-label">SCORE</span>
+          <span id="score-val" class="hud-value">0</span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">BEST</span>
+          <span id="best-val" class="hud-value">0</span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">COMBO</span>
+          <span id="combo-val" class="hud-value">x1</span>
+        </div>
+      </div>
+
+      <div class="thermopile-panel">
+        <div class="thermopile-header">
+          <span class="hud-label">THERMOPILE CHARGE</span>
+          <span id="temp-val" class="temp-readout">22°C</span>
+        </div>
+        <div class="thermopile-bar-bg">
+          <div id="thermopile-fill" class="thermopile-fill"></div>
+        </div>
+        <div id="bloom-hint" class="bloom-hint">PRESS SPACE FOR SOLAR BLOOM!</div>
+      </div>
+
+      <div class="hud-group">
+        <div class="hud-card lives-card">
+          <span class="hud-label">FLORA</span>
+          <div id="lives-val" class="lives-icons" aria-label="Lives">🌿🌿🌿</div>
+        </div>
+        <button id="mute-btn" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+        <button id="pause-btn" class="icon-btn" title="Pause Game" aria-label="Pause Game">⏸</button>
+      </div>
+    </header>
+
+    <main class="canvas-wrapper">
+      <canvas id="game-canvas" width="900" height="580"></canvas>
+
+      <!-- Start Overlay -->
+      <section id="start-overlay" class="overlay active">
+        <div class="overlay-card">
+          <div class="botanical-badge">VICTORIAN GLASSHOUSE ARCADE</div>
+          <h1>Herbarium Thermopile</h1>
+          <p class="subtitle">
+            Tend the glasshouse! Catch falling <strong>Sunbeams</strong> &amp; <strong>Dewdrops</strong> to charge the brass thermopile.
+            Avoid <strong>Frost Crystals</strong> &amp; <strong>Blight Spores</strong>.
+          </p>
+          <div class="legend-grid">
+            <div class="legend-item"><span class="dot sun"></span>Sunbeam (+100, +Heat)</div>
+            <div class="legend-item"><span class="dot dew"></span>Dewdrop (+150, +Combo)</div>
+            <div class="legend-item"><span class="dot frost"></span>Frost (-1 Flora)</div>
+            <div class="legend-item"><span class="dot blight"></span>Blight (-1 Flora, -Heat)</div>
+          </div>
+          <p class="controls-hint">
+            Move: <strong>Mouse / Touch</strong> or <strong>A / D</strong> &bull;
+            Overdrive: <strong>Spacebar</strong>
+          </p>
+          <button id="start-btn" class="primary-btn">Enter the Glasshouse</button>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="pause-overlay" class="overlay">
+        <div class="overlay-card compact">
+          <h2>Greenhouse Paused</h2>
+          <p class="subtitle">The glasshouse rests in warm stillness.</p>
+          <button id="resume-btn" class="primary-btn">Resume</button>
+        </div>
+      </section>
+
+      <!-- Game Over Overlay -->
+      <section id="gameover-overlay" class="overlay">
+        <div class="overlay-card">
+          <div class="botanical-badge">HARVEST COMPLETE</div>
+          <h2>Winter Reached the Glasshouse</h2>
+          <div class="final-stats">
+            <div class="stat-box">
+              <span class="hud-label">FINAL SCORE</span>
+              <span id="final-score" class="stat-num">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="hud-label">BEST SCORE</span>
+              <span id="final-best" class="stat-num">0</span>
+            </div>
+          </div>
+          <button id="restart-btn" class="primary-btn">Plant Again</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

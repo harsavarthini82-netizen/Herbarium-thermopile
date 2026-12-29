@@ -1,0 +1,657 @@
+(() => {
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+
+  // HUD Elements
+  const scoreEl = document.getElementById('score-val');
+  const bestEl = document.getElementById('best-val');
+  const comboEl = document.getElementById('combo-val');
+  const tempEl = document.getElementById('temp-val');
+  const thermopileFill = document.getElementById('thermopile-fill');
+  const bloomHint = document.getElementById('bloom-hint');
+  const livesEl = document.getElementById('lives-val');
+  const muteBtn = document.getElementById('mute-btn');
+  const pauseBtn = document.getElementById('pause-btn');
+
+  // Overlays & Buttons
+  const startOverlay = document.getElementById('start-overlay');
+  const pauseOverlay = document.getElementById('pause-overlay');
+  const gameoverOverlay = document.getElementById('gameover-overlay');
+  const finalScoreEl = document.getElementById('final-score');
+  const finalBestEl = document.getElementById('final-best');
+
+  const startBtn = document.getElementById('start-btn');
+  const resumeBtn = document.getElementById('resume-btn');
+  const restartBtn = document.getElementById('restart-btn');
+
+  const W = canvas.width;
+  const H = canvas.height;
+  const STORAGE_KEY = 'herbarium_thermopile_best';
+
+  // Audio Context (lazy-initialized on user interaction)
+  let audioCtx = null;
+  let isMuted = false;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (AudioContext) audioCtx = new AudioContext();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playTone(freq, duration, type = 'sine', volume = 0.12, slideTo = null) {
+    if (isMuted || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) {
+      osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+    }
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  function playBloomSound() {
+    if (isMuted || !audioCtx) return;
+    [330, 440, 554.37, 659.25].forEach((f, idx) => {
+      setTimeout(() => playTone(f, 0.35, 'triangle', 0.1), idx * 55);
+    });
+  }
+
+  // Game State
+  let state = 'start'; // 'start' | 'playing' | 'paused' | 'gameover'
+  let score = 0;
+  let bestScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
+  let combo = 1;
+  let lives = 3;
+  let thermopile = 20; // 0 to 100
+  let bloomTimer = 0; // > 0 when Solar Bloom Overdrive is active
+  let elapsed = 0;
+  let spawnTimer = 0;
+  let lastTime = 0;
+
+  // Player Collector (Brass Thermopile)
+  const player = {
+    x: W / 2,
+    y: H - 52,
+    w: 112,
+    h: 22,
+    speed: 560,
+    vx: 0,
+    targetX: null,
+    tilt: 0
+  };
+
+  // Input
+  const keys = { left: false, right: false };
+
+  // Entities
+  let items = [];
+  let particles = [];
+  let popups = [];
+  const pollen = Array.from({ length: 28 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: 1 + Math.random() * 2.2,
+    vy: -8 - Math.random() * 14,
+    vx: (Math.random() - 0.5) * 10,
+    alpha: 0.2 + Math.random() * 0.45
+  }));
+
+  bestEl.textContent = bestScore;
+
+  function resetGame() {
+    score = 0;
+    combo = 1;
+    lives = 3;
+    thermopile = 25;
+    bloomTimer = 0;
+    elapsed = 0;
+    spawnTimer = 0.4;
+    items = [];
+    particles = [];
+    popups = [];
+    player.x = W / 2;
+    player.targetX = null;
+    updateHUD();
+  }
+
+  function startGame() {
+    ensureAudio();
+    resetGame();
+    state = 'playing';
+    startOverlay.classList.remove('active');
+    pauseOverlay.classList.remove('active');
+    gameoverOverlay.classList.remove('active');
+  }
+
+  function togglePause() {
+    if (state === 'playing') {
+      state = 'paused';
+      pauseOverlay.classList.add('active');
+    } else if (state === 'paused') {
+      state = 'playing';
+      pauseOverlay.classList.remove('active');
+      lastTime = performance.now();
+    }
+  }
+
+  function triggerGameOver() {
+    state = 'gameover';
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem(STORAGE_KEY, String(bestScore));
+    }
+    finalScoreEl.textContent = score;
+    finalBestEl.textContent = bestScore;
+    bestEl.textContent = bestScore;
+    gameoverOverlay.classList.add('active');
+    playTone(180, 0.45, 'sawtooth', 0.12, 70);
+  }
+
+  function activateSolarBloom() {
+    if (thermopile < 100 || bloomTimer > 0 || state !== 'playing') return;
+    thermopile = 0;
+    bloomTimer = 5.5;
+    playBloomSound();
+    addPopup(player.x, player.y - 36, 'SOLAR BLOOM! x2', '#fde047');
+
+    // Convert all existing hazards on screen into bonus sunbeams
+    items.forEach(item => {
+      if (item.type === 'frost' || item.type === 'blight') {
+        item.type = 'sun';
+        item.vy *= 0.8;
+        spawnBurst(item.x, item.y, '#fde047', 10);
+      }
+    });
+    updateHUD();
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = score;
+    bestEl.textContent = bestScore;
+    comboEl.textContent = `x${combo}`;
+
+    const tempC = Math.round(16 + (thermopile / 100) * 24 + (bloomTimer > 0 ? 12 : 0));
+    tempEl.textContent = `${tempC}°C`;
+    thermopileFill.style.width = `${Math.min(100, Math.max(0, thermopile))}%`;
+
+    if (thermopile >= 100 && bloomTimer <= 0) {
+      thermopileFill.classList.add('ready');
+      bloomHint.classList.add('visible');
+    } else {
+      thermopileFill.classList.remove('ready');
+      bloomHint.classList.remove('visible');
+    }
+
+    livesEl.textContent = lives > 0 ? '🌿'.repeat(lives) : '🥀';
+  }
+
+  function spawnBurst(x, y, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 50 + Math.random() * 150;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: 2 + Math.random() * 3.5,
+        color,
+        life: 0.45 + Math.random() * 0.35,
+        maxLife: 0.8
+      });
+    }
+  }
+
+  function addPopup(x, y, text, color) {
+    popups.push({
+      x,
+      y,
+      text,
+      color,
+      life: 0.9,
+      maxLife: 0.9
+    });
+  }
+
+  function spawnItem() {
+    const difficulty = Math.min(1, elapsed / 75);
+    const roll = Math.random();
+    let type = 'sun';
+
+    const hazardChance = 0.24 + difficulty * 0.22;
+    if (roll < hazardChance * 0.62) {
+      type = 'frost';
+    } else if (roll < hazardChance) {
+      type = 'blight';
+    } else if (roll < hazardChance + 0.22) {
+      type = 'dew';
+    } else {
+      type = 'sun';
+    }
+
+    const r = type === 'sun' ? 15 : type === 'dew' ? 13 : 15;
+    const baseSpeed = 145 + difficulty * 145 + Math.random() * 65;
+
+    items.push({
+      x: 34 + Math.random() * (W - 68),
+      y: -24,
+      r,
+      type,
+      vy: baseSpeed,
+      vx: (Math.random() - 0.5) * (type === 'blight' ? 75 : 28),
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+
+  function update(dt) {
+    elapsed += dt;
+
+    // Floating pollen always animates
+    for (const p of pollen) {
+      p.y += p.vy * dt;
+      p.x += p.vx * dt;
+      if (p.y < -10) {
+        p.y = H + 10;
+        p.x = Math.random() * W;
+      }
+      if (p.x < 0) p.x = W;
+      if (p.x > W) p.x = 0;
+    }
+
+    if (state !== 'playing') return;
+
+    // Solar Bloom countdown
+    if (bloomTimer > 0) {
+      bloomTimer = Math.max(0, bloomTimer - dt);
+    }
+
+    // Player movement
+    const prevX = player.x;
+    if (keys.left && !keys.right) {
+      player.targetX = null;
+      player.x -= player.speed * dt;
+    } else if (keys.right && !keys.left) {
+      player.targetX = null;
+      player.x += player.speed * dt;
+    } else if (player.targetX !== null) {
+      const diff = player.targetX - player.x;
+      player.x += diff * Math.min(1, dt * 16);
+    }
+
+    const halfW = player.w / 2;
+    player.x = Math.max(halfW + 10, Math.min(W - halfW - 10, player.x));
+    player.tilt = Math.max(-0.18, Math.min(0.18, (player.x - prevX) * 0.015));
+
+    // Spawning
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawnItem();
+      const minInterval = 0.28;
+      const maxInterval = Math.max(0.42, 0.95 - elapsed * 0.006);
+      spawnTimer = minInterval + Math.random() * (maxInterval - minInterval);
+    }
+
+    // Update items & collisions
+    const mult = bloomTimer > 0 ? 2 : 1;
+
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      item.phase += dt * 4;
+      item.y += item.vy * dt;
+      item.x += (item.vx + Math.sin(item.phase) * 18) * dt;
+
+      if (item.x < item.r + 8 || item.x > W - item.r - 8) {
+        item.vx *= -1;
+        item.x = Math.max(item.r + 8, Math.min(W - item.r - 8, item.x));
+      }
+
+      // Magnetize good items during Solar Bloom
+      if (bloomTimer > 0 && (item.type === 'sun' || item.type === 'dew')) {
+        const dx = player.x - item.x;
+        const dy = player.y - item.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 220 && dist > 1) {
+          item.x += (dx / dist) * 240 * dt;
+          item.y += (dy / dist) * 240 * dt;
+        }
+      }
+
+      // Check collision with collector
+      const hitX = Math.abs(item.x - player.x) < halfW + item.r * 0.75;
+      const hitY = item.y + item.r >= player.y - player.h / 2 && item.y - item.r <= player.y + player.h / 2;
+
+      if (hitX && hitY) {
+        if (item.type === 'sun') {
+          const pts = 100 * combo * mult;
+          score += pts;
+          thermopile = Math.min(100, thermopile + 12);
+          spawnBurst(item.x, item.y, '#fbbf24', 14);
+          addPopup(item.x, item.y - 12, `+${pts}`, '#fde047');
+          playTone(523.25 + combo * 25, 0.14, 'sine', 0.1, 660);
+        } else if (item.type === 'dew') {
+          combo = Math.min(8, combo + 1);
+          const pts = 150 * combo * mult;
+          score += pts;
+          thermopile = Math.min(100, thermopile + 6);
+          spawnBurst(item.x, item.y, '#38bdf8', 16);
+          addPopup(item.x, item.y - 12, `+${pts} (x${combo})`, '#7dd3fc');
+          playTone(659.25, 0.16, 'triangle', 0.11, 880);
+        } else if (item.type === 'frost') {
+          if (bloomTimer > 0) {
+            score += 120;
+            spawnBurst(item.x, item.y, '#fde047', 12);
+            addPopup(item.x, item.y - 12, 'MELTED +120', '#fde047');
+            playTone(440, 0.1, 'sine', 0.08);
+          } else {
+            lives -= 1;
+            combo = 1;
+            thermopile = Math.max(0, thermopile - 18);
+            spawnBurst(item.x, item.y, '#bae6fd', 18);
+            addPopup(item.x, item.y - 12, 'CHILLED!', '#bae6fd');
+            playTone(190, 0.22, 'sawtooth', 0.11, 110);
+          }
+        } else if (item.type === 'blight') {
+          if (bloomTimer > 0) {
+            score += 150;
+            spawnBurst(item.x, item.y, '#fde047', 12);
+            addPopup(item.x, item.y - 12, 'PURIFIED +150', '#fde047');
+          } else {
+            lives -= 1;
+            combo = 1;
+            thermopile = Math.max(0, thermopile - 25);
+            spawnBurst(item.x, item.y, '#c084fc', 18);
+            addPopup(item.x, item.y - 12, 'BLIGHT!', '#e879f9');
+            playTone(150, 0.25, 'square', 0.09, 95);
+          }
+        }
+
+        items.splice(i, 1);
+        updateHUD();
+        if (lives <= 0) {
+          triggerGameOver();
+          return;
+        }
+        continue;
+      }
+
+      // Missed at bottom
+      if (item.y - item.r > H) {
+        if (item.type === 'sun' || item.type === 'dew') {
+          combo = 1;
+          updateHUD();
+        }
+        items.splice(i, 1);
+      }
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 120 * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update popups
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const pop = popups[i];
+      pop.y -= 36 * dt;
+      pop.life -= dt;
+      if (pop.life <= 0) popups.splice(i, 1);
+    }
+  }
+
+  function drawGreenhouseBackground() {
+    // Sky / Glasshouse gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, H);
+    if (bloomTimer > 0) {
+      skyGrad.addColorStop(0, '#2a4a24');
+      skyGrad.addColorStop(0.5, '#193822');
+      skyGrad.addColorStop(1, '#0d2116');
+    } else {
+      skyGrad.addColorStop(0, '#163526');
+      skyGrad.addColorStop(0.6, '#10281c');
+      skyGrad.addColorStop(1, '#0a1911');
+    }
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Warm diagonal sunbeams through glass roof
+    ctx.save();
+    ctx.globalAlpha = bloomTimer > 0 ? 0.14 : 0.06;
+    ctx.fillStyle = '#fde68a';
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      const x0 = 90 + i * 210;
+      ctx.moveTo(x0, 0);
+      ctx.lineTo(x0 + 85, 0);
+      ctx.lineTo(x0 - 65, H);
+      ctx.lineTo(x0 - 150, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Victorian glasshouse ironwork arches
+    ctx.strokeStyle = 'rgba(164, 212, 160, 0.12)';
+    ctx.lineWidth = 2;
+    for (let x = 150; x < W; x += 150) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H - 28);
+      ctx.stroke();
+    }
+    for (let y = 110; y < H - 40; y += 110) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+
+    // Hanging botanical silhouettes
+    ctx.fillStyle = 'rgba(20, 52, 34, 0.75)';
+    [110, 320, 580, 790].forEach((fx, idx) => {
+      const len = 48 + (idx % 2) * 24;
+      ctx.beginPath();
+      ctx.ellipse(fx, len * 0.5, 24, len * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Greenhouse floor
+    ctx.fillStyle = '#1b1612';
+    ctx.fillRect(0, H - 24, W, 24);
+    ctx.fillStyle = '#d4a348';
+    ctx.fillRect(0, H - 25, W, 2);
+
+    // Floating pollen
+    for (const p of pollen) {
+      ctx.fillStyle = `rgba(253, 230, 138, ${p.alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawPlayer() {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.tilt);
+
+    // Glow under collector
+    const glowColor = bloomTimer > 0 ? 'rgba(253, 224, 71, 0.45)' : 'rgba(212, 163, 72, 0.28)';
+    ctx.fillStyle = glowColor;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, player.w * 0.58, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brass Thermopile body
+    const grad = ctx.createLinearGradient(-player.w / 2, 0, player.w / 2, 0);
+    grad.addColorStop(0, '#9a6b21');
+    grad.addColorStop(0.5, '#f5cd79');
+    grad.addColorStop(1, '#9a6b21');
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(-player.w / 2, -player.h / 2, player.w, player.h, 11);
+    ctx.fill();
+
+    // Copper thermal coil core
+    ctx.fillStyle = bloomTimer > 0 ? '#fef08a' : '#34d399';
+    ctx.beginPath();
+    ctx.roundRect(-player.w * 0.3, -5, player.w * 0.6, 10, 5);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawItem(item) {
+    ctx.save();
+    ctx.translate(item.x, item.y);
+
+    if (item.type === 'sun') {
+      ctx.shadowColor = '#fbbf24';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(0, 0, item.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.arc(-3, -3, item.r * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (item.type === 'dew') {
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(0, -item.r);
+      ctx.quadraticCurveTo(item.r, 0, 0, item.r);
+      ctx.quadraticCurveTo(-item.r, 0, 0, -item.r);
+      ctx.fill();
+    } else if (item.type === 'frost') {
+      ctx.shadowColor = '#bae6fd';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2.5;
+      for (let a = 0; a < 3; a++) {
+        ctx.rotate(Math.PI / 3);
+        ctx.beginPath();
+        ctx.moveTo(-item.r, 0);
+        ctx.lineTo(item.r, 0);
+        ctx.stroke();
+      }
+    } else if (item.type === 'blight') {
+      ctx.shadowColor = '#c084fc';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = '#9333ea';
+      ctx.beginPath();
+      ctx.arc(0, 0, item.r * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f0abfc';
+      ctx.beginPath();
+      ctx.arc(-4, -3, 3, 0, Math.PI * 2);
+      ctx.arc(4, 3, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function render() {
+    drawGreenhouseBackground();
+
+    for (const item of items) {
+      drawItem(item);
+    }
+
+    drawPlayer();
+
+    // Particles
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Popups
+    ctx.font = 'bold 15px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    for (const pop of popups) {
+      ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, pop.x, pop.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function loop(timestamp) {
+    const dt = Math.min(0.05, (timestamp - lastTime) / 1000 || 0.016);
+    lastTime = timestamp;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Event Listeners
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+    if (e.key === ' ') {
+      if (state === 'playing') {
+        e.preventDefault();
+        activateSolarBloom();
+      }
+    }
+    if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+      if (state === 'playing' || state === 'paused') togglePause();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+  });
+
+  function pointerMove(clientX) {
+    if (state !== 'playing') return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = W / rect.width;
+    player.targetX = (clientX - rect.left) * scaleX;
+  }
+
+  canvas.addEventListener('mousemove', (e) => pointerMove(e.clientX));
+  canvas.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 0) {
+      pointerMove(e.touches[0].clientX);
+    }
+  }, { passive: true });
+
+  muteBtn.addEventListener('click', () => {
+    isMuted = !isMuted;
+    muteBtn.textContent = isMuted ? '🔇' : '🔊';
+  });
+
+  pauseBtn.addEventListener('click', togglePause);
+  startBtn.addEventListener('click', startGame);
+  resumeBtn.addEventListener('click', togglePause);
+  restartBtn.addEventListener('click', startGame);
+
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+})();
