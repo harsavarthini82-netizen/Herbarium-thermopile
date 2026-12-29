@@ -118,6 +118,17 @@
     leafAngle: (idx - 2) * 0.18,
     cooldown: 0
   }));
+  // Unstable Floor Tiles (crumble 2.0s after being stepped on)
+  const unstableTiles = [210, 370, 530, 690].map((x) => ({
+    x,
+    y: H - 34,
+    w: 48,
+    h: 16,
+    state: 'intact', // 'intact' | 'crumbling' | 'crumbled'
+    timer: 2.0,
+    respawnTimer: 0
+  }));
+
   let energyPulses = [];
   let auxDoorOpen = 0; // 0 (closed) to 1 (open)
   let auxDoorUnlocked = false;
@@ -163,6 +174,11 @@
     floraTiles.forEach((t, idx) => {
       t.charge = idx % 2 === 0 ? 45 : 20;
       t.cooldown = 0;
+    });
+    unstableTiles.forEach((u) => {
+      u.state = 'intact';
+      u.timer = 2.0;
+      u.respawnTimer = 0;
     });
     player.x = W / 2;
     player.targetX = null;
@@ -596,6 +612,41 @@
       auxDoorUnlocked = false;
     }
 
+    // Update Unstable Floor Tiles (crumble exactly 2.0s after player steps on them)
+    for (const u of unstableTiles) {
+      const onUnstable = Math.abs(player.x - u.x) < u.w * 0.55 && player.y >= H - 86;
+
+      if (u.state === 'intact' && onUnstable) {
+        u.state = 'crumbling';
+        u.timer = 2.0;
+        playTone(160, 0.08, 'triangle', 0.06, 120);
+      } else if (u.state === 'crumbling') {
+        u.timer -= dt;
+        if (u.timer <= 0) {
+          u.state = 'crumbled';
+          u.respawnTimer = 5.0;
+          spawnBurst(u.x, u.y + 4, '#a8a29e', 16);
+          playTone(120, 0.22, 'sawtooth', 0.1, 65);
+          if (onUnstable) {
+            lives -= 1;
+            combo = 1;
+            addPopup(u.x, u.y - 24, 'CRUMBLED!', '#f87171');
+            updateHUD();
+            if (lives <= 0) {
+              triggerGameOver();
+              return;
+            }
+          }
+        }
+      } else if (u.state === 'crumbled') {
+        u.respawnTimer -= dt;
+        if (u.respawnTimer <= 0) {
+          u.state = 'intact';
+          u.timer = 2.0;
+        }
+      }
+    }
+
     // Update particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -798,6 +849,7 @@
     }
 
     drawFloraNetwork();
+    drawUnstableTiles();
     drawAuxiliaryDoors();
 
     // Floating pollen
@@ -896,6 +948,72 @@
       ctx.fillRect(tile.x - 20, tile.y + 9, 40 * ratio, 3);
     }
     ctx.restore();
+  }
+
+  function drawUnstableTiles() {
+    for (const u of unstableTiles) {
+      if (u.state === 'crumbled') {
+        // Dark gap where tile crumbled
+        ctx.fillStyle = '#090a09';
+        ctx.fillRect(u.x - u.w / 2, u.y - 2, u.w, u.h);
+        continue;
+      }
+
+      const urgency = u.state === 'crumbling' ? 1 - Math.max(0, u.timer) / 2.0 : 0;
+      const pulse = u.state === 'crumbling' ? 0.5 + 0.5 * Math.sin(elapsed * (12 + urgency * 14)) : 0;
+      const shakeX = u.state === 'crumbling' ? (Math.random() - 0.5) * (3 + urgency * 4) : 0;
+      const shakeY = u.state === 'crumbling' ? (Math.random() - 0.5) * (1.5 + urgency * 2) : 0;
+
+      ctx.save();
+      ctx.translate(shakeX, shakeY);
+
+      // Pulsing warning aura before crumbling
+      if (u.state === 'crumbling') {
+        const warnGlow = ctx.createRadialGradient(u.x, u.y + 6, 4, u.x, u.y + 6, 36);
+        warnGlow.addColorStop(0, `rgba(248, 113, 113, ${0.45 + 0.35 * pulse})`);
+        warnGlow.addColorStop(1, 'rgba(248, 113, 113, 0)');
+        ctx.fillStyle = warnGlow;
+        ctx.beginPath();
+        ctx.arc(u.x, u.y + 6, 36, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = u.state === 'crumbling'
+        ? `rgba(${124 + Math.round(110 * pulse)}, 45, 18, 0.95)`
+        : '#57534e';
+      ctx.strokeStyle = u.state === 'crumbling' ? '#fca5a5' : '#a8a29e';
+      ctx.lineWidth = u.state === 'crumbling' ? 2 : 1.5;
+      ctx.beginPath();
+      ctx.roundRect(u.x - u.w / 2, u.y - 2, u.w, u.h, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cracks (glowing red-orange when crumbling)
+      ctx.strokeStyle = u.state === 'crumbling'
+        ? `rgba(254, 202, 202, ${0.65 + 0.35 * pulse})`
+        : 'rgba(0, 0, 0, 0.55)';
+      ctx.lineWidth = u.state === 'crumbling' ? 1.6 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(u.x - 10, u.y - 2);
+      ctx.lineTo(u.x - 2, u.y + 6);
+      ctx.lineTo(u.x + 8, u.y + 12);
+      ctx.stroke();
+
+      if (u.state === 'crumbling') {
+        // Depleting warning bar
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.fillRect(u.x - 18, u.y + 10, 36, 3);
+        ctx.fillStyle = pulse > 0.5 ? '#fde047' : '#f87171';
+        ctx.fillRect(u.x - 18, u.y + 10, 36 * (1 - urgency), 3);
+
+        // Warning icon + countdown
+        ctx.fillStyle = pulse > 0.5 ? '#fde047' : '#fca5a5';
+        ctx.font = 'bold 11px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`⚠ ${Math.max(0, u.timer).toFixed(1)}s`, u.x, u.y - 8);
+      }
+      ctx.restore();
+    }
   }
 
   function drawAuxiliaryDoors() {
