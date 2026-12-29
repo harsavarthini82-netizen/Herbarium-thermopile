@@ -292,6 +292,37 @@
     });
   }
 
+  function activateNetworkFromTile(tileIndex) {
+    const tile = floraTiles[tileIndex];
+    if (!tile || tile.cooldown > 0) return;
+
+    tile.cooldown = 2.2;
+    tile.charge = Math.max(0, tile.charge - 25);
+    thermopile = Math.min(100, thermopile + 20);
+    score += 120;
+    addPopup(tile.x, tile.y - 34, '⚡ NETWORK ACTIVATED! +120', '#fde047');
+    playBloomSound();
+
+    // Send energy pulses to all connected tiles
+    for (let j = 0; j < floraTiles.length; j++) {
+      if (j !== tileIndex) {
+        energyPulses.push({ fromIdx: tileIndex, toIdx: j, t: 0, amount: 22 });
+      }
+    }
+
+    // Purify nearby hazards above the conservatory floor
+    for (let k = items.length - 1; k >= 0; k--) {
+      const item = items[k];
+      if ((item.type === 'frost' || item.type === 'blight') && item.y > H * 0.45) {
+        spawnBurst(item.x, item.y, '#fde047', 12);
+        addPopup(item.x, item.y - 10, '+80 ZAPPED', '#fde047');
+        score += 80;
+        items.splice(k, 1);
+      }
+    }
+    updateHUD();
+  }
+
   function update(dt) {
     elapsed += dt;
 
@@ -472,6 +503,47 @@
           updateHUD();
         }
         items.splice(i, 1);
+      }
+    }
+
+    // Update Pressed-Flora Thermopile Network
+    for (let i = 0; i < floraTiles.length; i++) {
+      const tile = floraTiles[i];
+      if (tile.cooldown > 0) tile.cooldown = Math.max(0, tile.cooldown - dt);
+
+      // Ambient trickle charge from conservatory embers
+      tile.charge = Math.min(100, tile.charge + dt * 2.5);
+
+      // Player standing on / near a pressed-flora tile transfers energy
+      const onTile = Math.abs(player.x - tile.x) < tile.w * 0.65 && player.y >= H - 86;
+      if (onTile && tile.charge >= 30 && tile.cooldown <= 0) {
+        const transfer = Math.round(tile.charge * 0.45);
+        tile.charge -= transfer;
+        tile.cooldown = 1.6;
+        thermopile = Math.min(100, thermopile + Math.round(transfer * 0.55));
+        score += 50;
+        addPopup(tile.x, tile.y - 26, `⚡ +${Math.round(transfer * 0.55)} HEAT`, '#fbbf24');
+        playTone(587.33, 0.14, 'triangle', 0.08, 740);
+
+        // Send energy pulses to connected neighbor tiles
+        if (i > 0) {
+          energyPulses.push({ fromIdx: i, toIdx: i - 1, t: 0, amount: 12 });
+        }
+        if (i < floraTiles.length - 1) {
+          energyPulses.push({ fromIdx: i, toIdx: i + 1, t: 0, amount: 12 });
+        }
+        updateHUD();
+      }
+    }
+
+    // Update energy pulses traveling between connected tiles
+    for (let i = energyPulses.length - 1; i >= 0; i--) {
+      const p = energyPulses[i];
+      p.t += dt * 2.4;
+      if (p.t >= 1) {
+        const target = floraTiles[p.toIdx];
+        if (target) target.charge = Math.min(100, target.charge + p.amount);
+        energyPulses.splice(i, 1);
       }
     }
 
@@ -676,6 +748,8 @@
       ctx.fill();
     }
 
+    drawFloraNetwork();
+
     // Floating pollen
     for (const p of pollen) {
       ctx.fillStyle = `rgba(253, 230, 138, ${p.alpha})`;
@@ -683,6 +757,75 @@
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  function drawFloraNetwork() {
+    // Connected copper conduits between pressed-flora tiles
+    ctx.save();
+    ctx.strokeStyle = 'rgba(212, 163, 72, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    floraTiles.forEach((tile, idx) => {
+      if (idx === 0) ctx.moveTo(tile.x, tile.y + 4);
+      else ctx.lineTo(tile.x, tile.y + 4);
+    });
+    ctx.stroke();
+
+    // Animated energy pulses along conduits
+    for (const p of energyPulses) {
+      const a = floraTiles[p.fromIdx];
+      const b = floraTiles[p.toIdx];
+      if (!a || !b) continue;
+      const px = a.x + (b.x - a.x) * p.t;
+      const py = a.y + 4;
+      ctx.fillStyle = '#fde047';
+      ctx.shadowColor = '#fbbf24';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+
+    // Pressed-flora tiles
+    for (const tile of floraTiles) {
+      const ratio = tile.charge / 100;
+      const isReady = tile.charge >= 30 && tile.cooldown <= 0;
+
+      // Tile base
+      const playerOnTile = Math.abs(player.x - tile.x) < tile.w * 0.65 && player.y >= H - 86;
+      ctx.fillStyle = playerOnTile ? '#2b593d' : isReady ? '#1e3f2b' : '#16281d';
+      ctx.strokeStyle = playerOnTile ? '#fde047' : isReady ? '#f5cd79' : 'rgba(212, 163, 72, 0.45)';
+      ctx.lineWidth = playerOnTile || isReady ? 2.2 : 1.2;
+      ctx.beginPath();
+      ctx.roundRect(tile.x - tile.w / 2, tile.y - 4, tile.w, tile.h, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      if (playerOnTile && tile.cooldown <= 0 && state === 'playing') {
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 11px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('[E] ACTIVATE', tile.x, tile.y - 10);
+      }
+
+      // Pressed-flora leaf imprint
+      ctx.save();
+      ctx.translate(tile.x, tile.y + 4);
+      ctx.rotate(tile.leafAngle);
+      ctx.fillStyle = isReady ? '#4ade80' : '#2d6a4f';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 11, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Charge bar on tile
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillRect(tile.x - 20, tile.y + 9, 40, 3);
+      ctx.fillStyle = isReady ? '#fbbf24' : '#34d399';
+      ctx.fillRect(tile.x - 20, tile.y + 9, 40 * ratio, 3);
+    }
+    ctx.restore();
   }
 
   function circleIntersectsRect(cx, cy, cr, rx, ry, rw, rh) {
@@ -891,6 +1034,14 @@
       if (state === 'playing') {
         e.preventDefault();
         activateSolarBloom();
+      }
+    }
+    if (key === 'e') {
+      if (state === 'playing') {
+        const idx = floraTiles.findIndex(
+          (t) => Math.abs(player.x - t.x) < t.w * 0.65 && player.y >= H - 86
+        );
+        if (idx !== -1) activateNetworkFromTile(idx);
       }
     }
     if (key === 'p' || e.key === 'Escape') {
