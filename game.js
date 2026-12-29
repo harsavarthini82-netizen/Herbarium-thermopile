@@ -100,6 +100,14 @@
   let items = [];
   let particles = [];
   let popups = [];
+  const embers = Array.from({ length: 20 }, () => ({
+    x: 40 + Math.random() * (W - 80),
+    y: H - 28 - Math.random() * 140,
+    r: 1.2 + Math.random() * 2,
+    vy: -18 - Math.random() * 26,
+    vx: (Math.random() - 0.5) * 14,
+    alpha: 0.45 + Math.random() * 0.45
+  }));
   const pollen = Array.from({ length: 28 }, () => ({
     x: Math.random() * W,
     y: Math.random() * H,
@@ -260,7 +268,7 @@
   function update(dt) {
     elapsed += dt;
 
-    // Floating pollen always animates
+    // Floating pollen & rising embers always animate
     for (const p of pollen) {
       p.y += p.vy * dt;
       p.x += p.vx * dt;
@@ -270,6 +278,15 @@
       }
       if (p.x < 0) p.x = W;
       if (p.x > W) p.x = 0;
+    }
+
+    for (const e of embers) {
+      e.y += e.vy * dt;
+      e.x += (e.vx + Math.sin(elapsed * 2 + e.x * 0.05) * 8) * dt;
+      if (e.y < H - 210) {
+        e.y = H - 26;
+        e.x = 40 + Math.random() * (W - 80);
+      }
     }
 
     if (state !== 'playing') return;
