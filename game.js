@@ -362,11 +362,17 @@
         }
       }
 
-      // Check collision with collector
-      const hitX = Math.abs(item.x - player.x) < halfW + item.r * 0.75;
-      const hitY = item.y + item.r >= player.y - player.h / 2 && item.y - item.r <= player.y + player.h / 2;
+      // Proper circle-vs-AABB collision with collector dish & caretaker body
+      const dishHit = circleIntersectsRect(
+        item.x, item.y, item.r,
+        player.x - halfW, player.y - player.h / 2, player.w, player.h
+      );
+      const bodyHit = circleIntersectsRect(
+        item.x, item.y, item.r,
+        player.x - player.bodyW / 2, player.y + 4, player.bodyW, player.bodyH
+      );
 
-      if (hitX && hitY) {
+      if (dishHit || bodyHit) {
         if (item.type === 'sun') {
           const pts = 100 * combo * mult;
           score += pts;
@@ -640,19 +646,78 @@
     }
   }
 
-  function drawPlayer() {
-    ctx.save();
-    ctx.translate(player.x, player.y);
-    ctx.rotate(player.tilt);
+  function circleIntersectsRect(cx, cy, cr, rx, ry, rw, rh) {
+    const closestX = Math.max(rx, Math.min(cx, rx + rw));
+    const closestY = Math.max(ry, Math.min(cy, ry + rh));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy <= cr * cr;
+  }
 
-    // Glow under collector
-    const glowColor = bloomTimer > 0 ? 'rgba(253, 224, 71, 0.45)' : 'rgba(212, 163, 72, 0.28)';
-    ctx.fillStyle = glowColor;
+  function drawPlayer() {
+    const bob = Math.sin(player.idlePhase) * 1.5;
+    const stride = Math.sin(player.walkPhase) * 6;
+
+    ctx.save();
+    ctx.translate(player.x, player.y + bob);
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.beginPath();
-    ctx.ellipse(0, 4, player.w * 0.58, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 44 - bob, 24, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Brass Thermopile body
+    // Animated legs & boots
+    ctx.strokeStyle = '#3f2e21';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-7, 26);
+    ctx.lineTo(-8 + stride, 41);
+    ctx.moveTo(7, 26);
+    ctx.lineTo(8 - stride, 41);
+    ctx.stroke();
+
+    // Caretaker coat / botanical apron
+    ctx.fillStyle = '#2d6a4f';
+    ctx.beginPath();
+    ctx.roundRect(-14, 4, 28, 25, 8);
+    ctx.fill();
+    ctx.fillStyle = '#d4a348';
+    ctx.fillRect(-10, 18, 20, 3); // brass belt
+
+    // Head
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath();
+    ctx.arc(0, -3, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes (looking in facing direction)
+    ctx.fillStyle = '#1b1612';
+    ctx.beginPath();
+    ctx.arc(player.facing * 3 - 2, -4, 1.6, 0, Math.PI * 2);
+    ctx.arc(player.facing * 3 + 3, -4, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gardener's wide-brimmed hat
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 16, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(-9, -19, 18, 10, 4);
+    ctx.fill();
+
+    // Brass Thermopile Collector Dish held aloft
+    ctx.save();
+    ctx.rotate(player.tilt);
+
+    const glowColor = bloomTimer > 0 ? 'rgba(253, 224, 71, 0.45)' : 'rgba(212, 163, 72, 0.25)';
+    ctx.fillStyle = glowColor;
+    ctx.beginPath();
+    ctx.ellipse(0, -2, player.w * 0.56, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     const grad = ctx.createLinearGradient(-player.w / 2, 0, player.w / 2, 0);
     grad.addColorStop(0, '#9a6b21');
     grad.addColorStop(0.5, '#f5cd79');
@@ -660,15 +725,16 @@
 
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.roundRect(-player.w / 2, -player.h / 2, player.w, player.h, 11);
+    ctx.roundRect(-player.w / 2, -player.h / 2, player.w, player.h, 9);
     ctx.fill();
 
     // Copper thermal coil core
     ctx.fillStyle = bloomTimer > 0 ? '#fef08a' : '#34d399';
     ctx.beginPath();
-    ctx.roundRect(-player.w * 0.3, -5, player.w * 0.6, 10, 5);
+    ctx.roundRect(-player.w * 0.3, -4, player.w * 0.6, 8, 4);
     ctx.fill();
 
+    ctx.restore();
     ctx.restore();
   }
 
