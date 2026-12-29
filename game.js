@@ -143,7 +143,7 @@
     { open: 0, unlocked: false, laneY: LOWER_LANE_Y, side: 'left', network: 0 },
     { open: 0, unlocked: false, laneY: UPPER_LANE_Y, side: 'right', network: 1 }
   ];
-  let networkActivated = false;
+  let activatedNetworks = [false, false];
 
   // Entities
   let items = [];
@@ -185,7 +185,7 @@
       d.open = 0;
       d.unlocked = false;
     });
-    networkActivated = false;
+    activatedNetworks = [false, false];
     floraTiles.forEach((t, idx) => {
       t.charge = idx % 2 === 0 ? 45 : 20;
       t.cooldown = 0;
@@ -374,7 +374,7 @@
 
     emberCount -= 1;
     tile.cooldown = 2.2;
-    networkActivated = true;
+    activatedNetworks[tile.network] = true;
     tile.charge = Math.min(100, tile.charge + 35);
     thermopile = Math.min(100, thermopile + 20);
     score += 120;
@@ -688,13 +688,24 @@
         door.unlocked = false;
       }
 
-      // Check if player reached this open Auxiliary Exit Door after activating the network
-      if (networkActivated && door.open > 0.5) {
+      // Check if player reached an open Auxiliary Exit Door (requires BOTH networks powered & doors open)
+      const bothReady =
+        activatedNetworks[0] &&
+        activatedNetworks[1] &&
+        auxDoors[0].open > 0.5 &&
+        auxDoors[1].open > 0.5;
+
+      if (door.open > 0.5) {
         const atDoorX = door.side === 'left' ? player.x <= 62 : player.x >= W - 62;
         const atDoorY = Math.abs(player.y - (door.laneY - 28)) < 55;
         if (atDoorX && atDoorY) {
-          triggerLevelComplete();
-          return;
+          if (bothReady) {
+            triggerLevelComplete();
+            return;
+          } else {
+            const count = (activatedNetworks[0] ? 1 : 0) + (activatedNetworks[1] ? 1 : 0);
+            addPopup(player.x, player.y - 36, `POWER BOTH NETWORKS (${count}/2)!`, '#fbbf24');
+          }
         }
       }
     }
