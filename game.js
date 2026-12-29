@@ -81,16 +81,21 @@
   let spawnTimer = 0;
   let lastTime = 0;
 
-  // Player Collector (Brass Thermopile)
+  // Player Character (Botanical Caretaker + Brass Thermopile Dish)
   const player = {
     x: W / 2,
-    y: H - 52,
-    w: 112,
-    h: 22,
+    y: H - 62,
+    w: 96,       // collector dish width
+    h: 18,       // collector dish height
+    bodyW: 36,
+    bodyH: 42,
     speed: 560,
     vx: 0,
     targetX: null,
-    tilt: 0
+    tilt: 0,
+    facing: 1,
+    walkPhase: 0,
+    idlePhase: 0
   };
 
   // Input
@@ -311,7 +316,17 @@
 
     const halfW = player.w / 2;
     player.x = Math.max(halfW + 10, Math.min(W - halfW - 10, player.x));
-    player.tilt = Math.max(-0.18, Math.min(0.18, (player.x - prevX) * 0.015));
+    const dxMove = player.x - prevX;
+    player.vx = dt > 0 ? dxMove / dt : 0;
+    player.tilt = Math.max(-0.16, Math.min(0.16, dxMove * 0.014));
+
+    if (Math.abs(dxMove) > 0.4) {
+      player.facing = dxMove > 0 ? 1 : -1;
+      player.walkPhase += dt * 14;
+    } else {
+      player.walkPhase = 0;
+    }
+    player.idlePhase += dt * 3.5;
 
     // Spawning
     spawnTimer -= dt;
